@@ -47,7 +47,7 @@ import {
 import { isBareNodeCommand, resolveNodeBinary } from "../../providers/codex/resolveNodeBinary";
 import { installCodexDispatcher, uninstallCodexDispatcher, isDispatcherMarkerInConfigToml, readCodexDispatcherState, CODEX_DISPATCHER_STALE_MESSAGE } from "../../providers/codex/installCodexDispatcher";
 import { catalogSummary } from "../../shared/catalogSummary";
-import { buildAgentMarkdown, agentMarkdownIsRelayManaged, agentMarkdownTier, agentMarkdownHasTycoonMarker, workerAgentFingerprintMatches, resyncAgentRoleSection, resyncAgentDisciplineSection, regenerateAgentMarkdownKeepingExtras, resyncAgentFrontmatterFields, agentMarkdownHasLegacyOfficeAgentsMarker, healLegacyOfficeAgentsFrontmatter, healLegacyAgentFilesInDir, healForeignWrapperModel, healClaudeWorkerBody, FOREIGN_LLM_AGENTS, LEAD_AGENTS, REVIEWER_AGENTS, workerAgentsForProject, UEFN_CONFLICT_AGENT_IDS, conflictingUefnAgents, type PackAgent } from "./packCatalog";
+import { buildAgentMarkdown, agentMarkdownIsRelayManaged, agentMarkdownTier, agentMarkdownHasTycoonMarker, workerAgentFingerprintMatches, resyncAgentRoleSection, resyncAgentDisciplineSection, regenerateAgentMarkdownKeepingExtras, resyncAgentFrontmatterFields, healPackAgentDescription, agentMarkdownHasLegacyOfficeAgentsMarker, healLegacyOfficeAgentsFrontmatter, healLegacyAgentFilesInDir, healForeignWrapperModel, healClaudeWorkerBody, FOREIGN_LLM_AGENTS, LEAD_AGENTS, REVIEWER_AGENTS, workerAgentsForProject, UEFN_CONFLICT_AGENT_IDS, conflictingUefnAgents, type PackAgent } from "./packCatalog";
 import {
   seedMissingAgentKeywords,
   parseAgentKeywords,
@@ -5291,7 +5291,7 @@ export class TycoonPanel {
           agentResults.push({ id: a.id, status: "error", error: String(e) });
         }
         cfg = setKeywordPattern(cfg, a.id, a.keywords);
-        this._runtime.ingest({ type: "WorkerRegistered", at: Date.now(), workerId: a.id, name: a.name, model: a.model, description: a.role });
+        this._runtime.ingest({ type: "WorkerRegistered", at: Date.now(), workerId: a.id, name: a.name, model: a.model, description: a.description ?? a.role });
       }
       results.agents = agentResults;
       const keywordsPath = path.join(root, ".claude", "tycoon", "agent-keywords.json");
@@ -7275,7 +7275,8 @@ export class TycoonPanel {
               if (agentMarkdownIsRelayManaged(existingContent)) continue; // managed relay: owned by the routing save
               // Silent (no click): only sections that exactly equal a shipped version are regenerated.
               const merged = regenerateAgentMarkdownKeepingExtras(existingContent, buildAgentMarkdown(a, pack.id), { silent: true });
-              const generated = resyncAgentFrontmatterFields(merged, a) ?? merged;
+              const shortened = healPackAgentDescription(merged, a) ?? merged;
+              const generated = resyncAgentFrontmatterFields(shortened, a) ?? shortened;
               if (existingContent !== generated) {
                 fs.writeFileSync(agentPath, generated);
               }

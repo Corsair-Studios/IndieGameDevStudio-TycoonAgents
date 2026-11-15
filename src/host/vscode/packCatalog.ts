@@ -26,6 +26,12 @@ export interface PackAgent {
   model: string;
   /** One-line role description used for the `description:` frontmatter field, and (unless `body` overrides it) the `## Role` section. */
   role: string;
+  /**
+   * Optional short one-line `description:` frontmatter text. Claude Code lists
+   * every agent's description to the main chat each turn, so an agent with a
+   * long `role` supplies a short one here. When absent, `role` (or `name`) is used.
+   */
+  description?: string;
   /** Pipe-delimited task-routing keywords for the `## Keywords` section. */
   keywords: string;
   /**
@@ -180,12 +186,15 @@ export function buildAgentMarkdown(agent: {
   name: string;
   model: string;
   role: string;
+  description?: string;
   keywords: string;
   tier?: "lead" | "reviewer";
   backend?: Backend;
   body?: string;
 }, packId?: string): string {
-  const description = agent.role && agent.role.trim() !== "" ? agent.role : agent.name;
+  const description = agent.description && agent.description.trim() !== ""
+    ? agent.description
+    : agent.role && agent.role.trim() !== "" ? agent.role : agent.name;
   return (
     "---\n" +
     `name: ${agent.id}\n` +
@@ -420,6 +429,42 @@ export const SUPERSEDED_ROLES: Record<string, string[]> = {
 export const SUPERSEDED_AGENT_NAMES: Record<string, string[]> = {
   "uefn-auditor": ["Verse Auditor"],
 };
+
+/**
+ * Shorten a managed pack agent's frontmatter `description:` to the catalog's
+ * short `agent.description` when the file still carries the full role text
+ * there (exact match only). A user-edited description, a relay-managed file,
+ * and agents without a short description are left alone. Returns null when
+ * nothing applies.
+ */
+export function healPackAgentDescription(content: string, agent: { role: string; description?: string }): string | null {
+  if (agentMarkdownIsRelayManaged(content)) {
+    return null;
+  }
+  const short = agent.description;
+  if (!short || short.trim() === "" || !agent.role || short === agent.role) return null;
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
+  if (!fm) return null;
+  const lines = fm[1].split(/\r?\n/);
+  const idx = lines.findIndex((l) => /^description\s*:/.test(l));
+  if (idx === -1) return null;
+  const line = lines[idx].trimEnd();
+  let matches = line === `description: ${JSON.stringify(agent.role)}`;
+  if (!matches) {
+    // Version-independent: the description equals the file's own `## Role` text (never hand-edited).
+    const m = /^description:[ \t]*(".*")$/.exec(line);
+    if (m) {
+      let decoded: unknown;
+      try { decoded = JSON.parse(m[1]); } catch { decoded = undefined; }
+      const body = content.slice(fm[0].length).replace(/\r\n/g, "\n");
+      const role = /(?:^|\n)## Role\n([\s\S]*?)(?=\n## |$)/.exec(body);
+      matches = typeof decoded === "string" && role !== null && decoded.replace(/\r\n/g, "\n").trim() === role[1].trim() && decoded.trim() !== "";
+    }
+  }
+  if (!matches) return null;
+  const start = content.indexOf(lines[idx], fm[0].indexOf("\n") + 1);
+  return content.slice(0, start) + `description: ${JSON.stringify(short)}` + content.slice(start + lines[idx].length);
+}
 
 /**
  * Rewrite a superseded H1 title of a TycoonAgents-managed (tycoon_pack
