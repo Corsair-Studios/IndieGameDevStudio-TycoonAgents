@@ -32,6 +32,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, cpSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, relative, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import { zipSync } from 'fflate';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -74,7 +75,26 @@ if (existsSync(join(ROOT, 'standalone/README.md'))) {
 copy('media', 'media');
 
 // hooks/ — installHook.mjs references these by absolute path into the repo.
-copy('hooks', 'hooks');
+// Only git-tracked files plus the known generated runtime files ship; untracked
+// local files (e.g. spike hooks) must never leak. Without git: copy everything
+// minus an explicit denylist.
+const HOOKS_GENERATED = ['agentBackend.js', 'modelAliases.js', 'delegationEnforcement.js', 'fallbackChain.js', 'localEnvStore.js', 'pack-mcp-links.json'];
+const HOOKS_DENYLIST = ['tycoon-agy-hook.cjs'];
+const FORBIDDEN_PACKAGED = ['.agents/', 'tycoon-agy-hook.cjs', 'spikes/'];
+function computeHooksFileList(root = ROOT) {
+  let names;
+  try {
+    const out = execFileSync('git', ['ls-files', '--', 'hooks'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    names = out.split(/\r?\n/).filter(Boolean).map((f) => f.replace(/^hooks\//, ''));
+    if (!names.length) throw new Error('no tracked hooks');
+    names = [...new Set([...names, ...HOOKS_GENERATED])];
+  } catch {
+    names = readdirSync(join(root, 'hooks')).filter((n) => !HOOKS_DENYLIST.includes(n));
+  }
+  return names.filter((n) => existsSync(join(root, 'hooks', n))).sort();
+}
+mkdirSync(join(stageDir, 'hooks'), { recursive: true });
+for (const name of computeHooksFileList()) copy(`hooks/${name}`, `hooks/${name}`);
 
 // scripts/ — only the routing generator scripts saveRoutingProfile /
 // clearRoutingProfile spawn at runtime (routingHostOps.ts's
@@ -174,6 +194,11 @@ for (const filePath of walk(stageDir)) {
   const data = readFileSync(filePath);
   const ext = extname(filePath).toLowerCase();
   zipEntries[relPath] = STORE_EXTS.has(ext) ? [data, { level: 0 }] : data;
+}
+
+const leaked = Object.keys(zipEntries).filter((p) => FORBIDDEN_PACKAGED.some((f) => `/${p}`.includes(`/${f}`) || p.endsWith(f)));
+if (leaked.length) {
+  throw new Error(`refusing to package untracked local files: ${leaked.join(', ')}`);
 }
 
 const zipped = zipSync(zipEntries, { level: 6 });

@@ -54,6 +54,9 @@ const FORBIDDEN_PREFIXES = [
   "extension/Microsoft/",
   "extension/node_modules/",
   "extension/.claude/",
+  "extension/.agents/",
+  "extension/spikes/",
+  "extension/hooks/tycoon-agy-hook.cjs",
 ];
 
 // .claude/skills/tycoon-diagnose is force-added and ships on purpose.

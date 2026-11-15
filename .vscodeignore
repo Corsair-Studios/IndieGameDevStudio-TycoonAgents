@@ -23,6 +23,9 @@ scale-references/**
 .wip/**
 # Spike evidence (e.g. harness probes) — never ship
 spikes/**
+# Local Antigravity hook spike (untracked; hooks.json holds machine paths) — never ship.
+.agents/**
+hooks/tycoon-agy-hook.cjs
 CLAUDE.md
 HANDOFF.md
 AGENTS-CONFIG-REPORT.md
