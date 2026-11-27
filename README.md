@@ -78,7 +78,7 @@ The panel itself makes **no AI calls.** Model calls go only through the CLIs and
 
 ## Setup
 
-Requirements: VS Code with the Claude Code extension (or Codex), and **Node.js 18 or newer** (LTS recommended, from nodejs.org), because the activity hooks and bridge servers are Node scripts. On Windows, keep the installer's "Add to PATH" option on. Restart VS Code after installing Node so it picks up the new PATH. If Node is missing, **Hook health** in Settings shows "Node.js not found for hooks".
+Requirements: VS Code with the Claude Code extension (or Codex), and **Node.js 18 or newer** (LTS recommended, from nodejs.org), because the activity hooks and bridge servers are Node scripts. On Windows, keep the installer's "Add to PATH" option on. Restart VS Code after installing Node so it picks up the new PATH. If Node is missing, **Hook health** in Settings shows "Node.js not found for hooks". Some MCP servers need steps outside TycoonAgents (for example the Codex CLI, `codex login`, or `uv` for Blender); run **TycoonAgents: Check MCP Server Setup** from the command palette to see what is missing, and see [`docs/MCP-SERVER-PREREQUISITES.md`](docs/MCP-SERVER-PREREQUISITES.md). The standalone host does not run this check.
 
 Install the extension and open the TycoonAgents panel. First run (or the **Repair** button) sets everything up in your project:
 
@@ -193,7 +193,7 @@ Specialist agents can run on a different vendor than the orchestrator. Delegatio
 - **Gemini**, through the Antigravity CLI (`agy`) — no API key needed by default.
 - **OpenAI-compatible endpoints** — Kimi, Qwen, Mistral, Grok (xAI), and local or VM-hosted servers.
 
-To add an agent that runs on another provider, tick **I use more than one AI provider** in Settings, open **Agents**, and use **Add an agent from another provider** (Codex, Gemini, Grok, Kimi, Mistral, Claude Worker, or an OpenAI-compatible endpoint of your own: variable names only, never values). Saving an agent that uses another provider registers that provider's MCP server for this project at Claude local scope; start a new Claude chat to load it. If a key or sign-in is missing, the agent shows **Needs setup** naming the variable, and a server found only in `.mcp.json` shows **Enable MCP**.
+To add an agent that runs on another provider, tick **I use more than one AI provider** in Settings, open **Agents**, and use **Add an agent from another provider** (Codex, Gemini, Grok, Kimi, Mistral, Claude Worker, or an OpenAI-compatible endpoint of your own: variable names only, never values). Saving an agent that uses another provider registers that provider's MCP server for this project at Claude local scope; start a new Claude chat to load it. If a key or sign-in is missing, the agent shows **Needs setup** naming the variable, and a server found only in `.mcp.json` shows **Enable MCP**. Codex agents also need the Codex CLI installed and signed in (`npm install -g @openai/codex`, `codex login`, then one interactive `codex` run in the project folder); see [`docs/MCP-SERVER-PREREQUISITES.md`](docs/MCP-SERVER-PREREQUISITES.md).
 
 Each agent has its own routing (vendor and model) plus an ordered fallback chain. When a provider hits a usage limit or quota error (401/429), or is unreachable, the work falls back automatically along the chain; fallback rows show an amber **(fb)** marker, and the default fallback shows **(dfb)**. Set it up in the **Routing** view (see the walkthrough below) and see the handbook chapter "Adding Other AIs: Agents, Routing & Fallback".
 
@@ -207,7 +207,7 @@ TycoonAgents can also read activity from [Codex CLI](https://github.com/openai/c
 
 Any recent Codex CLI works: a runtime launcher discovers the Codex binary and picks the connection method automatically (`mcp-server` or an `app-server`-based adapter); set `TYCOON_CODEX_BACKEND` to `mcp-server` or `app-server` to override. See [`docs/codex-host.md`](docs/codex-host.md) for the launcher internals and discovery order.
 
-The `codex-reviewer` agent defaults to `gpt-6.1-sol` (near-Astra at lower cost); `gpt-6-astra` is the most capable tier, `gpt-6.1-terra` a balanced model for straightforward work, and `gpt-6-luna` the cheapest. The project's Codex MCP server is registered automatically, with no approval prompt; start a new Claude chat to load it (`claude mcp list` shows it).
+The `codex-reviewer` agent defaults to `gpt-6.1-sol` (near-Astra at lower cost); `gpt-6-astra` is the most capable tier, `gpt-6.1-terra` a balanced model for straightforward work, and `gpt-6-luna` the cheapest. The project's Codex MCP server is registered automatically, with no approval prompt; start a new Claude chat to load it (`claude mcp list` shows it). TycoonAgents does not install the Codex CLI: run `npm install -g @openai/codex` and `codex login` yourself, then run `codex` once in the project folder to accept folder trust and the Windows sandbox setup. Without that last step Codex can connect but writes are blocked. See [`docs/MCP-SERVER-PREREQUISITES.md`](docs/MCP-SERVER-PREREQUISITES.md).
 
 Adding a Codex agent from the Agents screen installs the launcher-based Codex MCP entry (`codex-mcp-launcher.cjs`, never `codex mcp-server` directly). See [`docs/adding-a-non-anthropic-agent.md`](docs/adding-a-non-anthropic-agent.md) for wiring up a foreign-LLM agent from scratch.
 

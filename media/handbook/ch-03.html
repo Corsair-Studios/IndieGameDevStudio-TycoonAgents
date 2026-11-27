@@ -161,6 +161,12 @@ node standalone/src/cli.mjs watch .</pre>
     TycoonAgents picks the right connection method automatically, and
     <code>TYCOON_CODEX_BACKEND</code> (<code>mcp-server</code> or
     <code>app-server</code>) overrides the choice.</li>
+    <li>Sign in with <code>codex login</code>, then run <code>codex</code> once
+    interactively in the project folder and accept the folder-trust prompt and
+    (on Windows) the sandbox setup. Without that run, Codex can connect but its
+    writes are blocked. TycoonAgents does not do these steps for you; run
+    <strong>TycoonAgents: Check MCP Server Setup</strong> from the command
+    palette to see what is missing.</li>
     <li>Run <strong>Install Hooks</strong> on the first-run screen. With Codex
     as the harness it registers the Codex <code>notify</code> hook in
     <code>CODEX_HOME/config.toml</code> (a managed block that uninstall removes

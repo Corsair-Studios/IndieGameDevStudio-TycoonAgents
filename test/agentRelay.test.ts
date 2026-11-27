@@ -165,6 +165,36 @@ test("the codex relay passes the slot model and never sandbox or approval overri
   assert.match(body, /under 250 words/);
 });
 
+for (const [label, target] of [["codex", CODEX], ["codex-write", CODEX_WRITE]] as const) {
+  test(`the ${label} relay body carries the cwd, override, forward-only, 600s and unverified-disk rules`, () => {
+    const body = buildRelayBody(target);
+    assert.match(body, /`cwd`: the project root/i);
+    assert.match(body, /never a subfolder/i);
+    assert.match(body, /Do NOT pass `sandbox`, `approval-policy`, `config`/);
+    assert.match(body, /even if the brief/i);
+    assert.match(body, /say in your report that you omitted/i);
+    assert.match(body, /forward only the task brief/i);
+    assert.match(body, /never include relay wording/i);
+    assert.match(body, /600-second/i);
+    assert.match(body, /sequential calls/i);
+    assert.match(body, /split it/i);
+    assert.match(body, /not verified on disk/i);
+    assert.match(body, /list the paths/i);
+    assert.doesNotMatch(body, /sandbox: "|approval-policy: "|workspace-write|danger-full-access/);
+  });
+}
+
+test("the gemini relay body keeps the sandbox and forward-only rules but not the codex-only ones", () => {
+  const body = buildRelayBody(GEMINI);
+  assert.match(body, /Do NOT pass `sandbox`, even if the brief tells you to/i);
+  assert.match(body, /say so in your report/i);
+  assert.match(body, /forward only the task brief/i);
+  assert.doesNotMatch(body, /600-second/i);
+  assert.doesNotMatch(body, /project root/i);
+  assert.doesNotMatch(body, /`cwd`/);
+  assert.doesNotMatch(body, /sandbox: "|workspace-write/);
+});
+
 test("the text-only relay keeps Edit and applies the proposed edits itself", () => {
   const body = buildRelayBody(GEMINI);
   assert.match(body, /apply them yourself with Edit and Write exactly as proposed/);

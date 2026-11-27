@@ -790,3 +790,130 @@ test("(prefer-newest) among legacy builds the highest version wins, not the ladd
     assert.equal(result, newerCommand);
   });
 });
+
+// ---------------------------------------------------------------------------
+// (degraded-server) no Codex CLI found while launched as an MCP server: the
+// launcher serves a degraded JSON-RPC server so the setup message reaches the
+// user through the protocol (Claude Code never shows MCP stderr).
+// ---------------------------------------------------------------------------
+
+function runDegraded(args: string[], input: string, extraEnv: NodeJS.ProcessEnv = {}) {
+  const home = mkdtempSync(join(tmpdir(), "tycoon-codex-launcher-"));
+  const emptyProjectRoot = mkdtempSync(join(tmpdir(), "tycoon-codex-launcher-empty-root-"));
+  try {
+    const env = scrubbedEnv({ ...homeOverride(home), ...extraEnv }, emptyProjectRoot);
+    const result = spawnSync(process.execPath, [LAUNCHER_PATH, ...args], { env, encoding: "utf8", windowsHide: true, timeout: 60_000, input });
+    const lines = (result.stdout || "").split(/\r?\n/).filter((l) => l.length > 0);
+    return { result, lines, parsed: lines.map((l) => JSON.parse(l)) };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(emptyProjectRoot, { recursive: true, force: true });
+  }
+}
+
+const rpc = (obj: unknown) => JSON.stringify(obj) + "\n";
+const DEGRADED_ARGS = ["-c", 'model="x"'];
+
+test("(degraded) initialize echoes protocolVersion and carries setup instructions; stderr keeps the old line", () => {
+  const { result, parsed } = runDegraded(DEGRADED_ARGS, rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }));
+  assert.equal(result.status, 0, `stdin close must exit 0, stderr:\n${result.stderr}`);
+  assert.ok((result.stderr || "").includes("could not find a usable Codex CLI"));
+  assert.equal(parsed.length, 1);
+  const r = parsed[0].result;
+  assert.equal(parsed[0].id, 1);
+  assert.equal(r.protocolVersion, "2025-03-26");
+  assert.equal(typeof r.capabilities.tools, "object");
+  assert.ok(r.capabilities.tools !== null);
+  assert.equal(r.serverInfo.name, "codex-unavailable");
+  for (const s of ["Codex CLI not found", "npm install -g @openai/codex", "codex login", "CODEX_BINARY_PATH", "/mcp"]) {
+    assert.ok(r.instructions.includes(s), `instructions missing ${s}`);
+  }
+});
+
+test("(degraded) initialize without protocolVersion falls back to 2024-11-05", () => {
+  const { parsed } = runDegraded(DEGRADED_ARGS, rpc({ jsonrpc: "2.0", id: "a", method: "initialize", params: {} }));
+  assert.equal(parsed[0].id, "a");
+  assert.equal(parsed[0].result.protocolVersion, "2024-11-05");
+});
+
+test("(degraded) tools/list returns exactly codex and codex-reply marked UNAVAILABLE; tools/call returns the setup message as isError", () => {
+  const { parsed } = runDegraded(
+    DEGRADED_ARGS,
+    rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) +
+      rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }) +
+      rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "codex", arguments: { prompt: "hi" } } }),
+  );
+  assert.equal(parsed.length, 3);
+  const instructions = parsed[0].result.instructions;
+  const tools = parsed[1].result.tools;
+  assert.deepEqual(tools.map((t: { name: string }) => t.name).sort(), ["codex", "codex-reply"]);
+  for (const t of tools) assert.ok(t.description.startsWith("UNAVAILABLE: Codex CLI not installed."), t.description);
+  const call = parsed[2].result;
+  assert.equal(call.isError, true);
+  assert.equal(call.content.length, 1);
+  assert.equal(call.content[0].type, "text");
+  assert.equal(call.content[0].text, instructions);
+});
+
+test("(degraded) notifications and malformed lines are silent; ping returns {}; unknown method returns -32601; stdout is only JSON-RPC", () => {
+  const { result, lines, parsed } = runDegraded(
+    DEGRADED_ARGS,
+    rpc({ jsonrpc: "2.0", method: "notifications/initialized" }) +
+      "{not json\n" +
+      rpc({ jsonrpc: "2.0", id: 7, method: "ping" }) +
+      rpc({ jsonrpc: "2.0", id: 8, method: "nope/nothing" }),
+  );
+  assert.equal(result.status, 0);
+  assert.equal(lines.length, 2, `expected exactly 2 responses, got:\n${result.stdout}`);
+  for (const m of parsed) assert.equal(m.jsonrpc, "2.0");
+  assert.equal(parsed[0].id, 7);
+  assert.deepEqual(parsed[0].result, {});
+  assert.equal(parsed[1].id, 8);
+  assert.equal(parsed[1].error.code, -32601);
+});
+
+test("(degraded) explicit mcp-server arg also yields the degraded server", () => {
+  const { result, parsed } = runDegraded(["mcp-server"], rpc({ jsonrpc: "2.0", id: 1, method: "ping" }));
+  assert.equal(result.status, 0);
+  assert.deepEqual(parsed[0].result, {});
+});
+
+test("(degraded) TYCOON_CODEX_LAUNCHER_STRICT=1 restores exit 1 with empty stdout", () => {
+  const { result } = runDegraded(DEGRADED_ARGS, rpc({ jsonrpc: "2.0", id: 1, method: "ping" }), { TYCOON_CODEX_LAUNCHER_STRICT: "1" });
+  assert.equal(result.status, 1);
+  assert.equal((result.stdout || "").trim(), "");
+  assert.ok((result.stderr || "").includes("could not find a usable Codex CLI"));
+});
+
+test("(degraded) non-MCP invocation (--version) with discovery failing still exits 1 with empty stdout", () => {
+  const { result } = runDegraded(["--version"], "");
+  assert.equal(result.status, 1);
+  assert.equal((result.stdout || "").trim(), "");
+});
+
+// Under TYCOON_CODEX_BACKEND=app-server the launcher still serves the degraded
+// "codex-unavailable" MCP server when discovery fails (opts.serveUnavailableOnMissing).
+test("(degraded) TYCOON_CODEX_BACKEND=app-server + no CLI serves the degraded server and exits 0 on stdin close", () => {
+  const { result, lines, parsed } = runDegraded(DEGRADED_ARGS, rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }), { TYCOON_CODEX_BACKEND: "app-server" });
+  assert.equal(result.status, 0, `stderr: ${result.stderr}`);
+  assert.ok(lines.length >= 1, `expected a response, got:
+${result.stdout}`);
+  for (const m of parsed) assert.equal(m.jsonrpc, "2.0");
+  assert.equal(parsed[0].id, 1);
+  assert.equal(parsed[0].result.serverInfo.name, "codex-unavailable");
+  assert.ok(String(parsed[0].result.instructions).includes("npm install -g @openai/codex"));
+});
+
+test("(degraded) TYCOON_CODEX_BACKEND=app-server + STRICT=1 exits 1 with empty stdout", () => {
+  const { result } = runDegraded(DEGRADED_ARGS, rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }), { TYCOON_CODEX_BACKEND: "app-server", TYCOON_CODEX_LAUNCHER_STRICT: "1" });
+  assert.equal(result.status, 1);
+  assert.equal((result.stdout || "").trim(), "");
+});
+
+test("buildCodexMissingMessage lists setup steps and every probed entry", () => {
+  const { buildCodexMissingMessage } = require("../../hooks/codex-mcp-launcher.cjs");
+  const msg: string = buildCodexMissingMessage(["a", "b"]);
+  for (const s of ["Codex CLI not found", "npm install -g @openai/codex", "codex login", "CODEX_BINARY_PATH", "/mcp", "  - a", "  - b"]) {
+    assert.ok(msg.includes(s), `message missing ${s}`);
+  }
+});

@@ -5,6 +5,13 @@
     "description": "Read and manage repos, issues, and PRs through GitHub's official hosted MCP server.",
     "summary": "Read and manage repos, issues, and PRs through GitHub's hosted MCP server.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "manual",
+        "label": "GitHub sign-in",
+        "fix": "Start a session and complete the browser sign-in to GitHub when prompted (or run /mcp in Claude Code and authenticate)."
+      }
+    ],
     "note": "Nothing to install locally. On first use a browser opens to sign in to GitHub; no token to manage.",
     "docsUrl": "https://github.com/github/github-mcp-server",
     "thirdParty": true,
@@ -24,6 +31,14 @@
     "description": "Gives Claude scoped read/write access to a local directory.",
     "summary": "Gives Claude scoped read/write access to a local directory.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "npx (Node.js)",
+        "name": "npx",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      }
+    ],
     "note": "Edit the path arg in .mcp.json to the directory you want to expose.",
     "docsUrl": "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
     "thirdParty": true,
@@ -52,6 +67,14 @@
     "description": "Drives a real browser for UI QA, screenshots, and accessibility checks.",
     "summary": "Drives a real browser for UI QA, screenshots, and accessibility checks.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "npx (Node.js)",
+        "name": "npx",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      }
+    ],
     "docsUrl": "https://github.com/microsoft/playwright-mcp",
     "thirdParty": true,
     "vendor": "Microsoft",
@@ -78,6 +101,7 @@
     "description": "Pulls up-to-date, version-specific docs for libraries and frameworks.",
     "summary": "Pulls up-to-date, version-specific docs for libraries and frameworks.",
     "requiresEnv": [],
+    "requires": [],
     "docsUrl": "https://github.com/upstash/context7",
     "thirdParty": true,
     "vendor": "Upstash",
@@ -97,6 +121,14 @@
     "description": "A step-by-step reasoning scratchpad for hard problems.",
     "summary": "A step-by-step reasoning scratchpad for hard problems.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "npx (Node.js)",
+        "name": "npx",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      }
+    ],
     "docsUrl": "https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking",
     "thirdParty": true,
     "vendor": "Model Context Protocol (Anthropic)",
@@ -124,6 +156,23 @@
     "description": "Connects an AI client to a live Roblox Studio session to explore and script it.",
     "summary": "Connects an AI client to a live Roblox Studio session.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "file",
+        "label": "Roblox Studio MCP launcher",
+        "path": "%LOCALAPPDATA%\\Roblox\\mcp.bat",
+        "platforms": {
+          "win32": "%LOCALAPPDATA%\\Roblox\\mcp.bat",
+          "darwin": "/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP"
+        },
+        "fix": "Install or update Roblox Studio, then in Studio open Assistant > Manage MCP Servers and turn on \"Enable Studio as MCP server\"."
+      },
+      {
+        "kind": "manual",
+        "label": "Studio MCP server enabled",
+        "fix": "In Roblox Studio open Assistant > Manage MCP Servers, turn on \"Enable Studio as MCP server\", then restart Studio."
+      }
+    ],
     "note": "Uses Roblox's built-in Studio MCP server. In Studio, open Assistant > Manage MCP Servers, turn on \"Enable Studio as MCP server\", then restart Studio. Install is skipped on Linux.",
     "homepage": "https://create.roblox.com/docs/studio/mcp",
     "docsUrl": "https://create.roblox.com/docs/studio/mcp",
@@ -153,6 +202,24 @@
     "description": "Unity's official editor MCP bridge, provided by the Unity AI Assistant package.",
     "summary": "Unity's official editor MCP bridge (Unity 6000.0+).",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "file",
+        "label": "Unity MCP relay binary",
+        "path": "~/.unity/relay/relay_linux",
+        "platforms": {
+          "win32": "%USERPROFILE%\\.unity\\relay\\relay_win.exe",
+          "darwin": "~/.unity/relay/relay_mac_arm64.app/Contents/MacOS/relay_mac_arm64",
+          "linux": "~/.unity/relay/relay_linux"
+        },
+        "fix": "Install the com.unity.ai.assistant package in a Unity 6000.0+ project and open the Editor once so it installs the relay."
+      },
+      {
+        "kind": "manual",
+        "label": "Unity MCP server running",
+        "fix": "In Unity open Edit > Project Settings > AI > Unity MCP Server, confirm it shows Running, and accept the first connection."
+      }
+    ],
     "needsSetup": true,
     "note": "Needs Unity 6 (6000.0) or later with the com.unity.ai.assistant package. In Unity, open Edit > Project Settings > AI > Unity MCP Server, confirm it shows Running, and accept the first connection.",
     "docsUrl": "https://docs.unity3d.com/Packages/com.unity.ai.assistant@2.7/manual/integration/unity-mcp-get-started.html",
@@ -195,6 +262,19 @@
       "VERSE_LSP_PATH",
       "VERSE_LSP_CHECK_SCRIPT"
     ],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "Node.js",
+        "name": "node",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      },
+      {
+        "kind": "manual",
+        "label": "Trashbyrd's Power Tools installed",
+        "fix": "Install Power Tools (see its INSTALL.md), then click Enable MCP and confirm the command shown."
+      }
+    ],
     "note": "Provided by Trashbyrd's Power Tools, which TycoonAgents never installs or modifies. Install Power Tools first (see its INSTALL.md), then click Enable MCP here and confirm the command shown.",
     "providedBy": "power-tools",
     "thirdParty": true,
@@ -218,6 +298,15 @@
     "description": "Epic's official in-editor MCP server for Unreal Editor 5.8+.",
     "summary": "Epic's official in-editor MCP server for Unreal Editor 5.8+.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "port",
+        "label": "Unreal Editor MCP server (127.0.0.1:8000)",
+        "host": "127.0.0.1",
+        "port": 8000,
+        "fix": "Open the project in Unreal Editor 5.8+, enable the \"Unreal MCP\" and \"All Toolsets\" plugins, and turn on Auto Start Server in Editor Preferences."
+      }
+    ],
     "note": "Built into the editor. Enable the \"Unreal MCP\" and \"All Toolsets\" plugins, then turn on Auto Start Server in Editor Preferences. For Unreal Engine projects; UEFN uses the UEFN Bridge.",
     "docsUrl": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor",
     "thirdParty": false,
@@ -236,6 +325,34 @@
     "description": "Live Blender scene control through the official Blender Lab MCP server (Blender 5.1+).",
     "summary": "Live Blender scene control through the official Blender Lab MCP server.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "uv (uvx)",
+        "name": "uvx",
+        "fix": "Install uv: https://docs.astral.sh/uv/getting-started/installation/"
+      },
+      {
+        "kind": "port",
+        "label": "Blender MCP add-on server (127.0.0.1:9876)",
+        "host": "127.0.0.1",
+        "port": 9876,
+        "fix": "Open Blender 5.1+, enable the official MCP add-on, and start its server (port 9876). Disable the community 'MCP for Blender' add-on first."
+      },
+      {
+        "kind": "prebuild",
+        "label": "Blender MCP server warm-up (uvx download)",
+        "command": "uvx",
+        "args": [
+          "--from",
+          "git+https://projects.blender.org/lab/blender_mcp.git@v1.0.3#subdirectory=mcp",
+          "python",
+          "-c",
+          "print('ok')"
+        ],
+        "fix": "uvx --from \"git+https://projects.blender.org/lab/blender_mcp.git@v1.0.3#subdirectory=mcp\" python -c \"print('ok')\""
+      }
+    ],
     "note": "Needs Blender 5.1 or newer with the official MCP add-on enabled and its server started (port 9876), plus the uv package manager. The MCP server executes LLM-generated code in Blender without any guards, so back up your .blend and avoid sensitive data. If you used the community 'MCP for Blender' add-on, disable it first (same port).",
     "homepage": "https://www.blender.org/lab/mcp-server/",
     "docsUrl": "https://projects.blender.org/lab/blender_mcp/wiki/Setup",
@@ -260,6 +377,43 @@
     "description": "Runs OpenAI's Codex with your ChatGPT sign-in.",
     "summary": "Runs OpenAI's Codex with your ChatGPT sign-in.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "Node.js",
+        "name": "node",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      },
+      {
+        "kind": "command",
+        "label": "Codex CLI",
+        "name": "codex",
+        "overrideEnv": [
+          "CODEX_BINARY_PATH",
+          "CODEX_CLI_PATH"
+        ],
+        "fix": "npm install -g @openai/codex (or set CODEX_BINARY_PATH to the codex binary)."
+      },
+      {
+        "kind": "login",
+        "label": "Codex sign-in",
+        "command": "codex",
+        "args": [
+          "login",
+          "status"
+        ],
+        "overrideEnv": [
+          "CODEX_BINARY_PATH",
+          "CODEX_CLI_PATH"
+        ],
+        "fix": "Run: codex login"
+      },
+      {
+        "kind": "manual",
+        "label": "Codex first-run trust and sandbox",
+        "fix": "Run `codex` once interactively in the project folder and accept the folder-trust prompt and the Windows sandbox setup."
+      }
+    ],
     "note": "Set up from the Agents screen. Needs the Codex CLI signed in with `codex login`.",
     "docsUrl": "https://github.com/openai/codex",
     "thirdParty": true,
@@ -290,6 +444,43 @@
     "description": "Runs OpenAI's Codex with your ChatGPT sign-in and write access to the project (workspace-write sandbox).",
     "summary": "Runs OpenAI's Codex with your ChatGPT sign-in.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "Node.js",
+        "name": "node",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      },
+      {
+        "kind": "command",
+        "label": "Codex CLI",
+        "name": "codex",
+        "overrideEnv": [
+          "CODEX_BINARY_PATH",
+          "CODEX_CLI_PATH"
+        ],
+        "fix": "npm install -g @openai/codex (or set CODEX_BINARY_PATH to the codex binary)."
+      },
+      {
+        "kind": "login",
+        "label": "Codex sign-in",
+        "command": "codex",
+        "args": [
+          "login",
+          "status"
+        ],
+        "overrideEnv": [
+          "CODEX_BINARY_PATH",
+          "CODEX_CLI_PATH"
+        ],
+        "fix": "Run: codex login"
+      },
+      {
+        "kind": "manual",
+        "label": "Codex first-run trust and sandbox",
+        "fix": "Run `codex` once interactively in the project folder and accept the folder-trust prompt and the Windows sandbox setup."
+      }
+    ],
     "note": "Set up from the Agents screen when you tick Let Codex edit files in this project. Needs the Codex CLI signed in with `codex login`. Codex changes files in the project directly without asking.",
     "docsUrl": "https://github.com/openai/codex",
     "thirdParty": true,
@@ -320,6 +511,28 @@
     "description": "Runs Claude through your own Claude CLI sign-in.",
     "summary": "Runs Claude through your own Claude CLI sign-in.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "Node.js",
+        "name": "node",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      },
+      {
+        "kind": "command",
+        "label": "Claude CLI",
+        "name": "claude",
+        "overrideEnv": [
+          "CLAUDE_CLI_BIN"
+        ],
+        "fix": "Install Claude Code: npm install -g @anthropic-ai/claude-code"
+      },
+      {
+        "kind": "manual",
+        "label": "Claude CLI sign-in",
+        "fix": "Run `claude` once in a terminal and sign in with /login."
+      }
+    ],
     "note": "Set up from the Agents screen. Uses the Claude CLI you already signed in to; TycoonAgents never sees or stores credentials. Runs read-only in plan mode by default.",
     "docsUrl": "https://docs.claude.com/en/docs/claude-code/cli-reference",
     "thirdParty": false,
@@ -343,6 +556,14 @@
     "description": "Runs an agent's provider fallback chain in a single tool call.",
     "summary": "Runs an agent's provider fallback chain in one call.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "Node.js",
+        "name": "node",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      }
+    ],
     "note": "Set up from the Agents screen. It uses the other bridge servers configured in this project, so those must stay configured.",
     "docsUrl": "https://github.com/Corsair-Studios/TycoonAgents",
     "thirdParty": false,
@@ -367,6 +588,14 @@
     "description": "Analyzes and fixes Dart and Flutter code through Google's official dart mcp-server.",
     "summary": "Analyzes and fixes Dart and Flutter code through Google's dart mcp-server.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "Dart SDK (3.9+)",
+        "name": "dart",
+        "fix": "Install the Dart SDK 3.9+ (or Flutter) and put `dart` on PATH: https://dart.dev/get-dart"
+      }
+    ],
     "note": "Provided by the Dart SDK (3.9+) on your PATH, so there is nothing separate to install. Best used inside a Flutter or Dart project.",
     "docsUrl": "https://docs.flutter.dev/ai/mcp-server",
     "thirdParty": true,
@@ -390,6 +619,30 @@
     "summary": "Runs Google's Gemini models.",
     "requiresEnv": [
       "GEMINI_API_KEY"
+    ],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "Node.js",
+        "name": "node",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      },
+      {
+        "kind": "command",
+        "label": "npx (Node.js)",
+        "name": "npx",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      },
+      {
+        "kind": "command",
+        "label": "Antigravity CLI (agy)",
+        "name": "agy",
+        "overrideEnv": [
+          "TYCOON_AGY_PATH",
+          "AGY_CLI_PATH"
+        ],
+        "fix": "Install the Antigravity CLI, set TYCOON_AGY_PATH to it, or set GEMINI_MCP_BACKEND=gemini to use the Gemini CLI instead."
+      }
     ],
     "note": "Set up from the Agents screen. Uses a community MCP bridge (jamubc/gemini-mcp-tool) over a local Gemini-capable CLI that you sign in to yourself. The first run downloads the pinned bridge package from npm.",
     "docsUrl": "https://github.com/jamubc/gemini-mcp-tool",
@@ -416,6 +669,14 @@
       "OPENAI_COMPAT_BASE_URL",
       "OPENAI_COMPAT_API_KEY"
     ],
+    "requires": [
+      {
+        "kind": "command",
+        "label": "Node.js",
+        "name": "node",
+        "fix": "Install Node.js 18 or newer from https://nodejs.org (it provides node and npx)."
+      }
+    ],
     "note": "Set up from the Agents screen. Point it at a local or hosted server that exposes /v1/chat/completions; an API key is optional for local servers.",
     "docsUrl": "https://modelcontextprotocol.io/specification",
     "thirdParty": false,
@@ -437,6 +698,13 @@
     "description": "Manage Supabase projects from Claude through Supabase's official hosted MCP server.",
     "summary": "Manage Supabase projects through Supabase's hosted MCP server.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "manual",
+        "label": "Supabase sign-in",
+        "fix": "Sign in with OAuth in the browser on first use (or run /mcp in Claude Code and authenticate)."
+      }
+    ],
     "note": "Nothing to install locally. Sign in with OAuth in the browser on first use. Prefer read_only=true and a non-production project.",
     "docsUrl": "https://supabase.com/docs/guides/getting-started/mcp",
     "thirdParty": false,
@@ -456,6 +724,13 @@
     "description": "Search errors and manage issues through Sentry's official hosted MCP server.",
     "summary": "Search errors and manage issues through Sentry's hosted MCP server.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "manual",
+        "label": "Sentry sign-in",
+        "fix": "Complete the browser sign-in to Sentry on first connection (or run /mcp and authenticate)."
+      }
+    ],
     "note": "Nothing to install locally. The first connection opens a browser to sign in to Sentry.",
     "docsUrl": "https://mcp.sentry.dev/",
     "thirdParty": false,
@@ -475,6 +750,13 @@
     "description": "Use the Stripe API and search Stripe's docs through Stripe's official hosted MCP server.",
     "summary": "Use the Stripe API and docs through Stripe's hosted MCP server.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "manual",
+        "label": "Stripe sign-in",
+        "fix": "Run /mcp in Claude Code and authenticate Stripe."
+      }
+    ],
     "note": "Nothing to install locally. Run /mcp in Claude Code and authenticate Stripe. Use a sandbox while testing; Stripe asks for confirmation before sensitive writes.",
     "docsUrl": "https://docs.stripe.com/mcp",
     "thirdParty": false,
@@ -494,6 +776,13 @@
     "description": "Bring Figma design context into Claude through Figma's official hosted MCP server.",
     "summary": "Bring Figma design context into Claude through Figma's hosted MCP server.",
     "requiresEnv": [],
+    "requires": [
+      {
+        "kind": "manual",
+        "label": "Figma sign-in",
+        "fix": "Run /mcp in Claude Code, select figma, and choose Authenticate."
+      }
+    ],
     "note": "Nothing to install locally. Run /mcp in Claude Code, select figma, and choose Authenticate.",
     "docsUrl": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
     "thirdParty": false,

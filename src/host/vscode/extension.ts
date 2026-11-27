@@ -7,7 +7,7 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import { Runtime } from "./runtime";
-import { TycoonPanel, readExplicitProviderSetting } from "./panel";
+import { TycoonPanel, readExplicitProviderSetting, registerCheckMcpSetup } from "./panel";
 import { runDemo } from "./demo";
 import type { Provider } from "../../core/provider";
 import { loadAgentRoster } from "../../providers/claude-code/agentRoster";
@@ -258,6 +258,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   context.subscriptions.push(openCmd, demoCmd, upgradeThemesCmd);
+  registerCheckMcpSetup(context);
 
   // Always-on safety: auto-revoke approvals of TycoonAgents MCP servers whose files changed since approval.
   try {

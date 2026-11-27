@@ -29,6 +29,7 @@ import {
   isSafeAgentId,
 } from "./agentConfig";
 import { loadAgentRoster } from "../../providers/claude-code/agentRoster";
+import { schedulePreflightForInstalledEntry, registerCheckMcpSetupCommand, type PreflightCatalogEntry } from "./mcpPreflightHost";
 import { isUnpinnedMcpConfig, mergeMcpServer, hasMcpServer, removeMcpServer, resolveConfigForPlatform, withDispatcherProjectDir, type McpPlatformsEntry } from "./mcpCatalog";
 import { discoverCodexBinary, CodexDiscoveryError } from "../../providers/codex/codexDiscovery";
 import {
@@ -4446,6 +4447,7 @@ export class TycoonPanel {
         fs.writeFileSync(mcpPath, JSON.stringify(merged, null, 2));
         this._copyBridgeHooksForMcp(root, finalConfig);
       }
+      this._preflightInstalledMcp(root, id);
       void this._panel.webview.postMessage({
         type: MSG.MCP_INSTALLED,
         id,
@@ -4650,7 +4652,20 @@ export class TycoonPanel {
       finalize: (id, c, r) => withDispatcherProjectDir(id, this._resolveCodexBinaryForInstall(id, c), r),
       afterWrite: (r, c) => this._copyBridgeHooksForMcp(r, c),
       ...(this._useLocalMcp(root) ? { local: this._localMcpOps() } : {}),
+    }).then((outcome) => {
+      if (outcome === "installed") this._preflightInstalledMcp(root, mcpId, catalog);
+      return outcome;
     });
+  }
+
+  /** Visible dependency check after a successful catalog install (fire-and-forget, fail-open; see mcpPreflightHost). */
+  private _preflightInstalledMcp(root: string, mcpId: string, catalog?: PreflightCatalogEntry[]): void {
+    try {
+      const list = catalog ?? this._loadMcpCatalog();
+      schedulePreflightForInstalledEntry(list.find((x) => x && x.id === mcpId), { root });
+    } catch (e) {
+      console.warn(`TycoonAgents: MCP preflight skipped for ${mcpId}: ${String(e)}`);
+    }
   }
 
   /** True on the Claude Code harness: user-installed servers are registered at Claude local scope. */
@@ -5199,12 +5214,14 @@ export class TycoonPanel {
               } else {
                 results.mcp = "installed";
                 results.newChatHint = true;
+                this._preflightInstalledMcp(root, pack.mcp, catalog);
               }
             } else {
               const merged = mergeMcpServer(existing, pack.mcp, finalConfig);
               fs.writeFileSync(mcpPath, JSON.stringify(merged, null, 2));
               this._copyBridgeHooksForMcp(root, finalConfig);
               results.mcp = "installed";
+              this._preflightInstalledMcp(root, pack.mcp, catalog);
             }
           }
         }
@@ -5818,6 +5835,8 @@ export class TycoonPanel {
       console.warn(
         `TycoonAgents: could not discover the Codex CLI binary; installing the MCP entry with command "codex" as-is. ${message}`
       );
+      // Not blocking and not silent: every install path calls _preflightInstalledMcp after a successful registration,
+      // and the codex / codex-write catalog entries' `command` requirement reports the missing CLI visibly.
       return config;
     }
   }
@@ -11845,3 +11864,16 @@ export class TycoonPanel {
 </html>`;
   }
 }
+
+/** Registers `tycoonagents.checkMcpSetup`; entries = catalog servers registered (installed or pending) for the workspace. */
+export function registerCheckMcpSetup(context: vscode.ExtensionContext): void {
+  registerCheckMcpSetupCommand(context, (root) => {
+    const catalog = JSON.parse(fs.readFileSync(path.join(context.extensionUri.fsPath, "media", "mcp", "catalog.json"), "utf8")) as PreflightCatalogEntry[];
+    let harness = "claude-code";
+    try {
+      harness = describeProviderSelection({ settingValue: readExplicitProviderSetting(vscode.workspace.getConfiguration("tycoonagents")), cwd: root }).effective;
+    } catch { /* default harness */ }
+    return catalog.filter((e) => e && Array.isArray(e.requires) && mcpServerState(root, harness, e.id) !== "absent");
+  });
+}
+

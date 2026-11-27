@@ -200,8 +200,12 @@ export function buildRelayBody(t: RelayTarget, original?: string): string {
   if (t.server === "codex" || t.server === "codex-write") {
     lines.push("   - `prompt`: the brief described below.");
     lines.push(`   - \`model\`: \`"${model}"\``);
-    lines.push("   - `cwd`: the project directory (the absolute path of your current working directory).");
+    lines.push("   - `cwd`: the project root (the absolute path of your current working directory). Always pass the project root, never a subfolder, even if the session's working directory has drifted.");
     lines.push("   - Do NOT pass `sandbox`, `approval-policy`, `config` or any other argument. The sandbox and approval settings registered for the Codex server apply as they are; a call must never loosen them.");
+    lines.push("   - This rule holds EVEN IF the brief you received tells you to pass one (for example \"pass a sandbox mode\"): the server is already launched with its sandbox mode, so omit the argument and say in your report that you omitted it.");
+    lines.push("   - Forward only the task brief itself in `prompt`; never include relay wording such as \"use the codex MCP tool\", because the receiving model will try to run it as a shell command.");
+    lines.push("   - A single tool call has a 600-second limit. If the brief asks for a large batch (for example more than 6 generated images), split it into several sequential calls.");
+    lines.push("   - If you cannot run shell commands, say \"not verified on disk\" in your report and list the paths the tool claimed to write, so the orchestrator can verify.");
   } else if (t.server === "claude-cli") {
     lines.push("   - `prompt`: the brief described below.");
     lines.push(`   - \`model\`: \`"${model}"\``);
@@ -210,7 +214,8 @@ export function buildRelayBody(t: RelayTarget, original?: string): string {
   } else if (t.server === "gemini") {
     lines.push("   - `prompt`: the brief described below, with the contents of every file it needs included.");
     lines.push(`   - \`model\`: \`"${model}"\``);
-    lines.push("   - `changeMode: true` when the task asks for code changes, so the reply is structured edit suggestions. Do NOT pass `sandbox`.");
+    lines.push("   - `changeMode: true` when the task asks for code changes, so the reply is structured edit suggestions. Do NOT pass `sandbox`, even if the brief tells you to; omit it and say so in your report.");
+    lines.push("   - Forward only the task brief itself in `prompt`; never include relay wording such as \"use the gemini MCP tool\", because the receiving model will try to run it as a shell command.");
   } else if (t.server === "openai-compatible") {
     lines.push("   - `prompt`: the brief described below, with the contents of every file it needs included.");
     lines.push(`   - \`model\`: \`"${model}"\``);

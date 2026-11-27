@@ -683,7 +683,81 @@ function discoverCodexBinary(requestedArgs, opts) {
     `codex-mcp-launcher: could not find a usable Codex CLI${wantsMcpServer ? " with an mcp-server subcommand" : ""}. Tried:\n${triedList}\n\n` +
       `Set the CODEX_BINARY_PATH (or CODEX_CLI_PATH) environment variable to the codex binary's full path to override discovery.\n`,
   );
+  if ((wantsMcpServer || Boolean(opts && opts.serveUnavailableOnMissing)) && process.env.TYCOON_CODEX_LAUNCHER_STRICT !== "1") {
+    runCodexUnavailableServer(tried);
+    return null;
+  }
   process.exit(1);
+}
+
+/** The setup message shown to the user (via MCP) when no Codex CLI is installed. */
+function buildCodexMissingMessage(tried) {
+  const triedList = (tried || []).map((t) => `  - ${t}`).join("\n");
+  return (
+    "Codex CLI not found. The codex MCP server cannot start until the Codex CLI is installed and signed in.\n\n" +
+    "1. Install it: npm install -g @openai/codex\n" +
+    "2. Sign in: codex login\n" +
+    "3. Run `codex` once in your project folder to accept folder trust and the Windows sandbox setup.\n" +
+    "4. Reconnect this server with /mcp.\n\n" +
+    "If Codex is installed somewhere unusual, set CODEX_BINARY_PATH to the codex binary's full path, then reconnect with /mcp.\n\n" +
+    `Locations probed:\n${triedList}\n`
+  );
+}
+
+/**
+ * Degraded MCP stdio server (newline-delimited JSON-RPC 2.0) used when no
+ * Codex CLI is found: Claude Code never shows a server's stderr, so the setup
+ * message is delivered through the protocol itself. Exits 0 when stdin closes.
+ */
+function runCodexUnavailableServer(tried) {
+  const message = buildCodexMissingMessage(tried);
+  const send = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
+  const toolDescription = (what) => `UNAVAILABLE: Codex CLI not installed. ${what} Call it for setup instructions.`;
+  const tools = [
+    { name: "codex", description: toolDescription("Starts a Codex session."), inputSchema: { type: "object", additionalProperties: true } },
+    { name: "codex-reply", description: toolDescription("Continues a Codex session."), inputSchema: { type: "object", additionalProperties: true } },
+  ];
+  const rl = readline.createInterface({ input: process.stdin, terminal: false });
+  rl.on("line", (line) => {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (!msg || typeof msg !== "object" || Array.isArray(msg) || msg.id === undefined || msg.id === null) return;
+    const id = msg.id;
+    switch (msg.method) {
+      case "initialize": {
+        const requested = msg.params && msg.params.protocolVersion;
+        send({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            protocolVersion: typeof requested === "string" && requested ? requested : "2024-11-05",
+            capabilities: { tools: {} },
+            serverInfo: { name: "codex-unavailable", version: "0.0.0" },
+            instructions: message,
+          },
+        });
+        break;
+      }
+      case "ping":
+        send({ jsonrpc: "2.0", id, result: {} });
+        break;
+      case "tools/list":
+        send({ jsonrpc: "2.0", id, result: { tools } });
+        break;
+      case "tools/call":
+        send({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: message }], isError: true } });
+        break;
+      default:
+        send({ jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${msg.method}` } });
+    }
+  });
+  rl.on("close", () => {
+    process.exitCode = 0; // let pending stdout writes drain
+  });
 }
 
 /**
@@ -1030,7 +1104,8 @@ function main(opts) {
   const backend = wantsMcpServer ? resolveBackendOverride(process.env) : "auto";
 
   if (backend === "app-server") {
-    const binary = discoverCodexBinary(requestedArgs.filter((a) => a !== "mcp-server"), { spawnSync: spawnSyncFn, helpTextCache: helpCache });
+    const binary = discoverCodexBinary(requestedArgs.filter((a) => a !== "mcp-server"), { spawnSync: spawnSyncFn, helpTextCache: helpCache, serveUnavailableOnMissing: wantsMcpServer });
+    if (binary === null) return; // degraded "Codex unavailable" MCP server is running
     launchAppServerShim(spawnFn, binary, requestedArgs, "TYCOON_CODEX_BACKEND=app-server");
     return;
   }
@@ -1050,6 +1125,8 @@ function main(opts) {
     launchAppServerShim(spawnFn, discovered.fallbackTo, requestedArgs, 'newest discovered Codex CLI (0.154+) has no "mcp-server" subcommand and is served through app-server');
     return;
   }
+
+  if (discovered === null) return; // degraded "Codex unavailable" MCP server is running
 
   const command = discovered;
   const args = backend === "mcp-server" ? requestedArgs : translateMcpServerSubcommand(command, requestedArgs, spawnSyncFn, helpCache);
@@ -1088,6 +1165,7 @@ function main(opts) {
 
 module.exports = {
   discoverCodexBinary,
+  buildCodexMissingMessage,
   resolveBareOnPath: binDiscovery.resolveBareOnPath,
   npmInvocation: binDiscovery.npmInvocation,
   main,

@@ -4,6 +4,8 @@
  * Attribution header - optional; end users may remove it.
  */
 
+import type { McpRequirement } from "../../core/mcpPreflight";
+
 /**
  * Returns true when `existing.mcpServers` is an object that contains the key
  * `id`. Pure helper for inspecting a project's parsed `.mcp.json` object.
@@ -95,6 +97,14 @@ export interface McpPlatformOverride {
 export interface McpPlatformsEntry {
   config: unknown;
   platforms?: Partial<Record<"win32" | "darwin" | "linux", McpPlatformOverride>>;
+}
+
+/**
+ * Optional catalog-entry field: `requires`, the machine-readable external
+ * dependencies of the server, evaluated by src/core/mcpPreflight.ts.
+ */
+export interface McpRequiresEntry {
+  requires?: McpRequirement[];
 }
 
 export type ResolvedMcpConfig =

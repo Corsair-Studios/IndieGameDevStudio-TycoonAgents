@@ -14,7 +14,8 @@
     "onStartupFinished",
     "onCommand:tycoonagents.open",
     "onCommand:tycoonagents.demo",
-    "onCommand:tycoonagents.upgradeInstalledThemes"
+    "onCommand:tycoonagents.upgradeInstalledThemes",
+    "onCommand:tycoonagents.checkMcpSetup"
   ],
   "contributes": {
     "commands": [
@@ -33,6 +34,10 @@
       {
         "command": "tycoonagents.upgradeInstalledThemes",
         "title": "TycoonAgents: Upgrade Installed Themes"
+      },
+      {
+        "command": "tycoonagents.checkMcpSetup",
+        "title": "TycoonAgents: Check MCP Server Setup"
       }
     ],
     "views": {
