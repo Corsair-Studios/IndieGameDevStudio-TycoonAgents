@@ -175,3 +175,42 @@ test("both hosts hand relay notices to the webview and the standalone bounds wor
   assert.match(panel, /notices: wres\.relayNotices/);
   assert.match(server, /WORKER_LIMITS = \{ provider: 20, name: 80, label: 200, role: 500, keywords: 500/);
 });
+
+test("installProviderWorkers: an unregistered server refuses the agent and writes nothing", () => {
+  const root = tmpProject();
+  const res = installProviderWorkers({ root, specs: [{ provider: "codex", name: "artist" }], packAgents: PACK_AGENTS, harness: "claude-code", scriptsDir: REPO, registeredServers: new Set(["gemini"]) });
+  assert.equal(res.ok, false);
+  assert.deepEqual(res.notReady, [{ agentId: "artist", reason: "server-not-registered", server: "codex-write" }]);
+  assert.ok(res.errors.some((e) => e.includes("artist") && e.includes("codex-write")), JSON.stringify(res.errors));
+  assert.ok(!fs.existsSync(agentFile(root, "artist")));
+  assert.ok(!fs.existsSync(path.join(root, ".claude", "tycoon", "routing.json")));
+});
+
+test("installProviderWorkers: one unready spec of two refuses both (all-or-nothing)", () => {
+  const root = tmpProject();
+  const res = installProviderWorkers({
+    root,
+    specs: [{ provider: "codex", name: "artist" }, { provider: "gemini", name: "scout" }],
+    packAgents: PACK_AGENTS,
+    harness: "claude-code",
+    scriptsDir: REPO,
+    registeredServers: ["gemini"],
+  });
+  assert.equal(res.ok, false);
+  assert.deepEqual((res.notReady ?? []).map((n) => n.agentId), ["artist"]);
+  assert.ok(!fs.existsSync(agentFile(root, "artist")));
+  assert.ok(!fs.existsSync(agentFile(root, "scout")));
+  assert.ok(!fs.existsSync(path.join(root, ".claude", "tycoon", "routing.json")));
+});
+
+test("installProviderWorkers: with the server registered, or the set omitted, the install proceeds", () => {
+  const a = tmpProject();
+  const ra = installProviderWorkers({ root: a, specs: [{ provider: "codex", name: "artist" }], packAgents: PACK_AGENTS, harness: "claude-code", scriptsDir: REPO, registeredServers: new Set(["codex-write"]) });
+  assert.equal(ra.ok, true, JSON.stringify(ra));
+  assert.equal(ra.notReady, undefined);
+  assert.ok(fs.existsSync(agentFile(a, "artist")));
+  const b = tmpProject();
+  const rb = install(b, [{ provider: "codex", name: "artist" }]);
+  assert.equal(rb.ok, true, JSON.stringify(rb));
+  assert.equal(rb.notReady, undefined);
+});

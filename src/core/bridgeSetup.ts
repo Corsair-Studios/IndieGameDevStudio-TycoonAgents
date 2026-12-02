@@ -219,17 +219,56 @@ export function bridgeServersForRoutingProfile(profile: unknown, previous?: unkn
   for (const [id, slot] of Object.entries(agents as Record<string, unknown>)) {
     if (!slot || typeof slot !== "object") continue;
     if (Object.prototype.hasOwnProperty.call(prev, id) && slotRouteKey(prev[id]) === slotRouteKey(slot)) continue;
-    const s = slot as { vendor?: unknown; transport?: unknown; mcpServer?: unknown; endpointEnv?: unknown };
-    const vendor = typeof s.vendor === "string" ? s.vendor.trim().toLowerCase() : "";
-    if (vendor === "anthropic") continue; // runs natively on Claude Code (as claude-worker does): no bridge
-    let server: string | undefined;
-    if (typeof s.mcpServer === "string" && s.mcpServer !== "") server = s.mcpServer;
-    else if (s.transport === "openai-compatible") server = OPENAI_COMPAT_SERVER;
-    else if (vendor !== "" && VENDOR_BRIDGE_SERVER[vendor] !== undefined) server = VENDOR_BRIDGE_SERVER[vendor];
-    else if (vendor !== "" && vendor !== "anthropic" && typeof s.endpointEnv === "string" && s.endpointEnv !== "") server = OPENAI_COMPAT_SERVER;
-    if (server !== undefined && REGISTRABLE_BRIDGE_SERVERS.has(server) && !out.includes(server)) out.push(server);
+    const server = slotBridgeServer(slot);
+    if (server !== undefined && !out.includes(server)) out.push(server);
   }
   return out;
+}
+
+/** The registrable bridge server one routing slot needs, or undefined (native / unknown / not registrable). */
+function slotBridgeServer(slot: unknown): string | undefined {
+  const s = slot as { vendor?: unknown; transport?: unknown; mcpServer?: unknown; endpointEnv?: unknown };
+  const vendor = typeof s.vendor === "string" ? s.vendor.trim().toLowerCase() : "";
+  if (vendor === "anthropic") return undefined; // runs natively on Claude Code (as claude-worker does): no bridge
+  let server: string | undefined;
+  if (typeof s.mcpServer === "string" && s.mcpServer !== "") server = s.mcpServer;
+  else if (s.transport === "openai-compatible") server = OPENAI_COMPAT_SERVER;
+  else if (vendor !== "" && VENDOR_BRIDGE_SERVER[vendor] !== undefined) server = VENDOR_BRIDGE_SERVER[vendor];
+  else if (vendor !== "" && typeof s.endpointEnv === "string" && s.endpointEnv !== "") server = OPENAI_COMPAT_SERVER;
+  return server !== undefined && REGISTRABLE_BRIDGE_SERVERS.has(server) ? server : undefined;
+}
+
+export interface BridgeServerReadiness {
+  server: string;
+  state: McpServerState;
+  /** Agent ids in the profile whose slot uses this server (profile order). */
+  agents: string[];
+}
+
+/**
+ * State of EVERY registrable bridge server the profile's agent slots reference (changed or not),
+ * with the agent ids using each. Returns [] on harnesses where the host does not register servers
+ * and on any error (fail open).
+ */
+export function bridgeServerReadinessForProfile(root: string, harness: string, profile: unknown): BridgeServerReadiness[] {
+  try {
+    if (!harnessUsesMcpJson(harness)) return [];
+    const agents = profile && typeof profile === "object" ? (profile as { agents?: unknown }).agents : undefined;
+    if (!agents || typeof agents !== "object") return [];
+    const byServer = new Map<string, string[]>();
+    for (const [id, slot] of Object.entries(agents as Record<string, unknown>)) {
+      if (!slot || typeof slot !== "object") continue;
+      const server = slotBridgeServer(slot);
+      if (server === undefined) continue;
+      const list = byServer.get(server) ?? [];
+      list.push(id);
+      byServer.set(server, list);
+    }
+    const file = readProjectFileMcpConfig(root);
+    return [...byServer.entries()].map(([server, ids]) => ({ server, state: mcpServerState(root, harness, server, file), agents: ids }));
+  } catch {
+    return [];
+  }
 }
 
 /**

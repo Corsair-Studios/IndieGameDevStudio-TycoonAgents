@@ -83,7 +83,7 @@ import { getValue as getLocalEnvValue } from "../../core/localEnvStore";
 import { loadRoutingProfile } from "../../core/routingProfile";
 import { installProviderWorkers } from "../../core/providerWorkingAgent";
 import type { WorkingAgentSpec } from "../../core/providerWorkingAgent";
-import { BRIDGE_PACK_ID, bridgeServersForRoutingProfile, profileUsesCodexWrite, CODEX_WRITE_SERVER, buildBridgePicker, describeBridgeSetup, describeVendorBridgeSetups, isRegistrableBridgeServer, installBridgeSelection, installMcpEntry, serverForInstalledAgent, harnessUsesMcpJson, mcpServerState } from "../../core/bridgeSetup";
+import { BRIDGE_PACK_ID, bridgeServersForRoutingProfile, profileUsesCodexWrite, CODEX_WRITE_SERVER, buildBridgePicker, describeBridgeSetup, describeVendorBridgeSetups, isRegistrableBridgeServer, installBridgeSelection, installMcpEntry, serverForInstalledAgent, harnessUsesMcpJson, mcpServerState, bridgeServerReadinessForProfile } from "../../core/bridgeSetup";
 import type { BridgeSetupInfo, McpInstallOutcome, OtherAgentSpec } from "../../core/bridgeSetup";
 import { mcpEntryMatchesOurs, tycoonServerDefsFromMedia, localMcpSyncDefsFromMedia, computeMcpApprovalState, approveTycoonMcpServers, removeTycoonMcpApprovals, revokeTycoonMcpApproval, repairTycoonHookCopies, approvalSliceFromState } from "../../core/mcpApproval";
 import type { ApprovalEnv } from "../../core/mcpApproval";
@@ -307,7 +307,10 @@ import {
   MCP_BRIDGE_HOOK_FILES,
   ensureCommonJsMarker,
   healInstalledHookCopies,
-  copyMcpBridgeHooks,
+  copyMcpBridgeHooksChecked,
+  describeMissingBridgeFiles,
+  findMissingBridgeFiles,
+  type MissingBridgeFile,
   buildAbsoluteHookCommand,
   migrateRelativeHookCommand,
   rejectedNodeOverride,
@@ -1484,6 +1487,13 @@ export class TycoonPanel {
             this._handleInstallHooks(this._coerceDelegationMode(parsedInstallHooks.data.delegation_mode));
           } else {
             console.error("TycoonAgents: installHooks payload rejected:", parsedInstallHooks.error.message);
+            // Never fail silently: reuse the installed:false + error reply the
+            // webview already renders (media/main.js installState handler).
+            void this._panel.webview.postMessage({
+              type: MSG.INSTALL_STATE,
+              installed: false,
+              error: `Install could not start: the request from the panel was rejected (${parsedInstallHooks.error.message}).`,
+            });
           }
         } else if (message.type === MSG.GET_ROUTING) {
           this._handleGetRouting();
@@ -4808,7 +4818,7 @@ export class TycoonPanel {
         for (const n of wres.relayNotices) void vscode.window.showWarningMessage(`TycoonAgents: ${n}`);
         // Save is the user's consent to the provider: register its bridge server (Claude local scope) like a routing Save.
         if (harnessUsesMcpJson(ctx.harness)) {
-          const serverSetup = await this._registerBridgeServersForProfile(root, wres.profile, wres.previous);
+          const serverSetup = await this._ensureBridgeReadiness(root, ctx.harness, wres.profile, await this._registerBridgeServersForProfile(root, wres.profile, wres.previous));
           if (serverSetup) void this._panel.webview.postMessage({ type: MSG.ROUTING_SERVER_SETUP, ...serverSetup });
         }
         if ((selection.agents?.length ?? 0) === 0 && (selection.others?.length ?? 0) === 0) {
@@ -5847,7 +5857,7 @@ export class TycoonPanel {
   }
 
   private _copyBridgeHooksForMcpUngated(root: string, config: unknown): void {
-    copyMcpBridgeHooks(
+    const result = copyMcpBridgeHooksChecked(
       root,
       config,
       (fileName) => {
@@ -5858,6 +5868,8 @@ export class TycoonPanel {
       },
       (m) => console.warn(m),
     );
+    const missingMsg = describeMissingBridgeFiles(result.missing, path.join(root, ".claude", "hooks"));
+    if (missingMsg) void vscode.window.showErrorMessage(missingMsg);
     ensureTycoonGitignore(root);
   }
 
@@ -7580,6 +7592,7 @@ export class TycoonPanel {
       // hasn't run tsc, or a packaged VSIX missing them for any reason), the
       // hook's own require() falls back to its legacy hardcoded behavior —
       // never throw here.
+      const installMissing: MissingBridgeFile[] = [];
       try {
         // Packaged installs ship these next to tycoon-claude-hook.cjs in
         // hooks/ (see scripts/copy-hook-runtime.mjs, run by both `npm run
@@ -7609,7 +7622,12 @@ export class TycoonPanel {
         // wrapped in try/catch, so its absence fails open, never throws).
         const fallbackChainSrc = resolveRuntimeFile("fallbackChain.js");
         const syncCompanion = (srcPath: string | undefined, fileName: string): void => {
-          if (!srcPath) return;
+          if (!srcPath) {
+            if (findMissingBridgeFiles(tycoonDir, [fileName]).length > 0) {
+              installMissing.push({ file: `.claude/tycoon/${fileName}`, reason: "source not found" });
+            }
+            return;
+          }
           const status = syncRuntimeFile(srcPath, path.join(tycoonDir, fileName));
           if (status === "refreshed") {
             console.log(`TycoonAgents: refreshed ${path.join(tycoonDir, fileName)}`);
@@ -7632,18 +7650,31 @@ export class TycoonPanel {
       // extension-install-dependent ${EXTENSION_DIR} token — see
       // MCP_BRIDGE_HOOK_FILES in hookInstall.ts. Best-effort: a packaged
       // install missing hooks/ for any reason must not break hook install.
+      const hooksDestDir = path.join(claudeDir, "hooks");
+      const bridgeReasons = new Map<string, string>();
       try {
-        const hooksDestDir = path.join(claudeDir, "hooks");
         for (const fileName of MCP_BRIDGE_HOOK_FILES) {
-          const bridgeSrc = vscode.Uri.joinPath(this._extensionUri, "hooks", fileName).fsPath;
-          if (fs.existsSync(bridgeSrc)) {
-            fs.mkdirSync(hooksDestDir, { recursive: true });
-            syncRuntimeFile(bridgeSrc, path.join(hooksDestDir, fileName));
+          try {
+            const bridgeSrc = vscode.Uri.joinPath(this._extensionUri, "hooks", fileName).fsPath;
+            if (fs.existsSync(bridgeSrc)) {
+              fs.mkdirSync(hooksDestDir, { recursive: true });
+              syncRuntimeFile(bridgeSrc, path.join(hooksDestDir, fileName));
+            } else {
+              bridgeReasons.set(fileName, "source not found");
+            }
+          } catch {
+            bridgeReasons.set(fileName, "copy failed");
           }
         }
         if (fs.existsSync(hooksDestDir)) ensureCommonJsMarker(hooksDestDir);
       } catch {
-        /* best-effort; MCP bridge entries simply won't resolve if absent */
+        /* best-effort; reported below when files are missing */
+      }
+      for (const file of findMissingBridgeFiles(hooksDestDir, MCP_BRIDGE_HOOK_FILES)) {
+        installMissing.push({ file, reason: bridgeReasons.get(file) ?? "copy failed" });
+      }
+      if (installMissing.length > 0) {
+        void vscode.window.showErrorMessage(describeMissingBridgeFiles(installMissing, hooksDestDir));
       }
 
       // 3. Absolute hook command — see _buildHookCommand's doc comment for why
@@ -8893,7 +8924,7 @@ export class TycoonPanel {
     // Other harnesses use the dispatcher: nothing to add.
     if (result.ok && root !== "" && harnessUsesMcpJson(effectiveHarness)) {
       void this._removeUnusedCodexWrite(root, profile);
-      void this._registerBridgeServersForProfile(root, profile, previous).then((serverSetup) => {
+      void this._registerBridgeServersForProfile(root, profile, previous).then((s) => this._ensureBridgeReadiness(root, effectiveHarness, profile, s)).then((serverSetup) => {
         if (!serverSetup || this._disposed) return;
         void this._panel.webview.postMessage({ type: MSG.ROUTING_SERVER_SETUP, ...serverSetup });
         this._handleGetSettings();
@@ -8928,6 +8959,45 @@ export class TycoonPanel {
     }
     if (registered.length === 0 && failed.length === 0) return undefined;
     return { registered, failed, newChatHint: registered.length > 0 && this._useLocalMcp(root) };
+  }
+
+  /**
+   * After registration: every bridge server the saved profile names must be loadable. "absent" ones get one
+   * registration retry (the Save is the consent); still-absent ones become failures, "pending" ones a notice.
+   * Never throws; returns the (possibly extended) setup result, or `setup` unchanged on any error.
+   */
+  private async _ensureBridgeReadiness(root: string, harness: string, profile: unknown, setup: { registered: string[]; failed: Array<{ server: string; error: string }>; newChatHint: boolean } | undefined): Promise<{ registered: string[]; failed: Array<{ server: string; error: string }>; newChatHint: boolean } | undefined> {
+    try {
+      if (!harnessUsesMcpJson(harness)) return setup;
+      let states = bridgeServerReadinessForProfile(root, harness, profile);
+      const registered = [...(setup?.registered ?? [])];
+      const failed = [...(setup?.failed ?? [])];
+      for (const s of states.filter((x) => x.state === "absent")) {
+        try {
+          const outcome = await this._installMcpEntryForBridge(root, s.server);
+          if (outcome === "installed" && !registered.includes(s.server)) registered.push(s.server);
+        } catch (e) {
+          console.error("TycoonAgents: bridge server retry failed:", e instanceof Error ? e.message : e);
+        }
+      }
+      states = bridgeServerReadinessForProfile(root, harness, profile);
+      const who = (ids: string[]) => (ids.length === 1 ? `agent "${ids[0]}"` : `agents ${ids.map((i) => `"${i}"`).join(", ")}`);
+      for (const s of states) {
+        if (s.state === "absent") {
+          const prior = failed.findIndex((f) => f.server === s.server);
+          const error = `The "${s.server}" server is not set up, so ${who(s.agents)} cannot reach it.`;
+          if (prior >= 0) failed[prior] = { server: s.server, error: `${failed[prior].error} ${error}` };
+          else failed.push({ server: s.server, error });
+        } else if (s.state === "pending" && !failed.some((f) => f.server === s.server)) {
+          void vscode.window.showWarningMessage(`TycoonAgents: The "${s.server}" server is waiting for approval in Claude Code, so ${who(s.agents)} cannot use it until it is approved and a new chat is started.`);
+        }
+      }
+      if (registered.length === 0 && failed.length === 0) return setup;
+      return { registered, failed, newChatHint: (setup?.newChatHint ?? false) || (registered.length > 0 && this._useLocalMcp(root)) };
+    } catch (e) {
+      console.error("TycoonAgents: bridge readiness check failed:", e instanceof Error ? e.message : e);
+      return setup;
+    }
   }
 
   /** Shared effective-harness resolution for saveRoutingProfile callers

@@ -18515,7 +18515,7 @@ function themeAnimPreviewDraw(player) {
     addBtn.type = "button";
     addBtn.className = "skill-btn";
     addBtn.setAttribute("data-bridge-worker-add", "");
-    addBtn.textContent = "Add to list";
+    addBtn.textContent = "Add another to the list";
     // Validates the form and, when valid, adds it to the list. Returns "" on success or the problem text.
     function tryAddDraft() {
       const spec = { provider: prov.value, name: (d.name || "").trim() };
@@ -18815,6 +18815,13 @@ function themeAnimPreviewDraw(player) {
       panel.appendChild(form);
     }
 
+    if (!reviewerMode) {
+      const addHint = document.createElement("p");
+      addHint.className = "bridge-picker-note";
+      addHint.textContent = "To add one agent, fill in the form and click Add agents below. Use Add another to the list only to queue several agents first.";
+      panel.appendChild(addHint);
+    }
+
     const actions = document.createElement("div");
     actions.className = "bridge-picker-actions";
     const installBtn = document.createElement("button");
@@ -18836,7 +18843,7 @@ function themeAnimPreviewDraw(player) {
       }
       const agents = workerMode ? [] : Object.keys(st.checked).filter(function (k) { return st.checked[k]; });
       if (workerMode ? st.workers.length === 0 : (agents.length === 0 && st.others.length === 0)) {
-        st.message = workerMode ? "Fill in the form and click Add to list first." : "Tick at least one provider first.";
+        st.message = workerMode ? "Fill in the form to add an agent." : "Tick at least one provider first.";
         renderRoutingModal();
         return;
       }

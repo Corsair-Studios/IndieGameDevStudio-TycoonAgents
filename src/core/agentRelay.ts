@@ -84,6 +84,19 @@ export function decideRelayToolCall(a: { server: string; toolName: string; provi
   return { allow: true };
 }
 
+/** Outcome of checking a relay's server against the servers registered for the project. */
+export type RelayReadiness = { ready: true } | { ready: false; reason: "server-not-registered"; server: string };
+
+/**
+ * Pure readiness check. `registered` omitted (undefined/null) means "unknown": always ready.
+ * When given, the server must be in it; otherwise the relay could not work at spawn.
+ */
+export function checkRelayServerReady(server: string, registered?: Iterable<string> | null): RelayReadiness {
+  if (registered === undefined || registered === null) return { ready: true };
+  const set = registered instanceof Set ? (registered as Set<string>) : new Set(registered);
+  return set.has(server) ? { ready: true } : { ready: false, reason: "server-not-registered", server };
+}
+
 /** The routing backend facts a relay needs. */
 export interface RelayBackendInput {
   vendor: string;
@@ -509,6 +522,8 @@ export interface RelayReconcileResult {
   backup?: string;
   /** User-facing notes (a backup was made, markers are missing, a model was replaced). */
   notices: string[];
+  /** Set when the relay was refused because its server is not registered; `content` is then the file unchanged. */
+  notReady?: { reason: "server-not-registered"; server: string };
 }
 
 /**
@@ -518,10 +533,16 @@ export interface RelayReconcileResult {
  *  - `want` set and the file is ordinary: convert it (unless skipConversion).
  * Never throws. A relay whose markers are gone is returned unchanged with a notice.
  */
-export function reconcileRelayDetailed(content: string, want: RelayWant | null, opts: { agentId?: string; fallbackModel?: string } = {}): RelayReconcileResult {
+export function reconcileRelayDetailed(content: string, want: RelayWant | null, opts: { agentId?: string; fallbackModel?: string; registeredServers?: Iterable<string> | null } = {}): RelayReconcileResult {
   const id = opts.agentId ?? "this agent";
   try {
     const relayed = agentMarkdownIsRelayManaged(content);
+    if (want) {
+      const ready = checkRelayServerReady(want.target.server, opts.registeredServers);
+      if (!ready.ready) {
+        return { content, notices: [`${id} is not ready: register the \`${ready.server}\` MCP server first. Its file was left unchanged.`], notReady: { reason: ready.reason, server: ready.server } };
+      }
+    }
     if (!want) {
       if (!relayed) return { content, notices: [] };
       const r = revertRelayDetailed(content, opts.fallbackModel);

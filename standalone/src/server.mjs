@@ -1156,7 +1156,7 @@ function handleBrowserMessage(msg) {
         // after the save reply and without blocking it.
         if (result.ok && bridgeSetupModule().harnessUsesMcpJson(effectiveHarness)) {
           removeUnusedCodexWriteStandalone(root, msg.profile);
-          registerBridgeServersForProfileStandalone(root, msg.profile, previous).then((serverSetup) => {
+          registerBridgeServersForProfileStandalone(root, msg.profile, previous).then((s) => ensureBridgeReadinessStandalone(root, effectiveHarness, msg.profile, s)).then((serverSetup) => {
             if (!serverSetup) return;
             broadcast('message', { type: 'routingServerSetup', ...serverSetup });
             broadcast('message', { type: 'settings', payload: buildStandaloneSettingsPayload() });
@@ -2777,6 +2777,47 @@ async function registerBridgeServersForProfileStandalone(root, profile, previous
   return { registered, failed, newChatHint };
 }
 
+/** Standalone analog of panel.ts's _ensureBridgeReadiness. Never throws; returns the (possibly extended) setup. */
+async function ensureBridgeReadinessStandalone(root, harness, profile, setup) {
+  try {
+    const bs = bridgeSetupModule();
+    if (!bs.harnessUsesMcpJson(harness)) return setup;
+    let states = bs.bridgeServerReadinessForProfile(root, harness, profile);
+    const registered = [...((setup && setup.registered) || [])];
+    const failed = [...((setup && setup.failed) || [])];
+    for (const s of states.filter((x) => x.state === 'absent')) {
+      try {
+        const outcome = await installMcpEntryForBridgeStandalone(root, s.server);
+        if (outcome === 'installed' && !registered.includes(s.server)) registered.push(s.server);
+      } catch (e) {
+        console.error('[tycoonagents-standalone] bridge server retry failed:', e);
+      }
+    }
+    states = bs.bridgeServerReadinessForProfile(root, harness, profile);
+    const who = (ids) => (ids.length === 1 ? `agent "${ids[0]}"` : `agents ${ids.map((i) => `"${i}"`).join(', ')}`);
+    for (const s of states) {
+      if (s.state === 'absent') {
+        const error = `The "${s.server}" server is not set up, so ${who(s.agents)} cannot reach it.`;
+        const prior = failed.findIndex((f) => f.server === s.server);
+        if (prior >= 0) failed[prior] = { server: s.server, error: `${failed[prior].error} ${error}` };
+        else failed.push({ server: s.server, error });
+      } else if (s.state === 'pending') {
+        // Only client-visible channel is routingServerSetup.failed[]; the notice text carries the meaning.
+        const error = `The "${s.server}" server is waiting for approval in Claude Code, so ${who(s.agents)} cannot use it until it is approved and a new chat is started.`;
+        console.warn(`[tycoonagents-standalone] ${error}`);
+        const prior = failed.findIndex((f) => f.server === s.server);
+        if (prior >= 0) failed[prior] = { server: s.server, error: `${failed[prior].error} ${error}` };
+        else failed.push({ server: s.server, error });
+      }
+    }
+    if (registered.length === 0 && failed.length === 0) return setup;
+    return { registered, failed, newChatHint: Boolean((setup && setup.newChatHint) || (registered.length > 0 && useLocalMcpStandalone(root))) };
+  } catch (e) {
+    console.error('[tycoonagents-standalone] bridge readiness check failed:', e);
+    return setup;
+  }
+}
+
 /** Standalone analog of panel.ts's _installBridgePicker (Agents screen provider-agent install). */
 async function installBridgePickerStandalone(pack, root, selection) {
   const id = pack.id;
@@ -2831,7 +2872,7 @@ async function installBridgePickerStandalone(pack, root, selection) {
       const workerNotices = wres.relayNotices;
       // Save is the user's consent to the provider: register its bridge server (Claude local scope) like a routing Save.
       if (bridgeSetupModule().harnessUsesMcpJson(harness)) {
-        const serverSetup = await registerBridgeServersForProfileStandalone(root, wres.profile, wres.previous);
+        const serverSetup = await ensureBridgeReadinessStandalone(root, harness, wres.profile, await registerBridgeServersForProfileStandalone(root, wres.profile, wres.previous));
         if (serverSetup) broadcast('message', { type: 'routingServerSetup', ...serverSetup });
       }
       if (agentsSel.length === 0 && othersSel.length === 0) {

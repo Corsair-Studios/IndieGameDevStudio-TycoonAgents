@@ -24,6 +24,7 @@ import * as path from "path";
 import { isSafeAgentId } from "../host/vscode/agentConfig";
 import { buildAgentMarkdown } from "../host/vscode/packCatalog";
 import type { PackAgent } from "../host/vscode/packCatalog";
+import { checkRelayServerReady } from "./agentRelay";
 import { loadRoutingProfile } from "./routingProfile";
 import type { RoutingProfile, RoutingSlot } from "./routingProfile";
 import { saveRoutingProfile } from "./routingHostOps";
@@ -177,6 +178,8 @@ export interface WorkingInstallArgs {
   storeLocalValue?: (name: string, value: string) => void;
   /** Read the per-user store's current value for a name; used to refuse a silent overwrite. */
   getLocalValue?: (name: string) => string | undefined;
+  /** MCP server names registered for this project. When given, an agent whose server is missing is refused; omitted = no check. */
+  registeredServers?: Iterable<string> | null;
 }
 
 export interface WorkingInstallResult {
@@ -188,6 +191,8 @@ export interface WorkingInstallResult {
   /** The profile that was saved and the one before it, for the host's bridge-server registration. */
   profile: unknown;
   previous: unknown;
+  /** Agents refused because their provider server is not registered (nothing was written). */
+  notReady?: Array<{ agentId: string; reason: "server-not-registered"; server: string }>;
 }
 
 /**
@@ -221,6 +226,20 @@ export function installProviderWorkers(args: WorkingInstallArgs): WorkingInstall
   if (result.errors.length > 0) return result;
   if (builds.length === 0) {
     result.errors.push("Add at least one agent.");
+    return result;
+  }
+  const notReady: NonNullable<WorkingInstallResult["notReady"]> = [];
+  for (const { build } of builds) {
+    const server = build.slot.mcpServer;
+    if (!server) continue;
+    const ready = checkRelayServerReady(server, args.registeredServers);
+    if (!ready.ready) {
+      notReady.push({ agentId: build.id, reason: ready.reason, server: ready.server });
+      result.errors.push(`${build.id}: not ready: register the \`${ready.server}\` MCP server first. Nothing was added.`);
+    }
+  }
+  if (notReady.length > 0) {
+    result.notReady = notReady;
     return result;
   }
 

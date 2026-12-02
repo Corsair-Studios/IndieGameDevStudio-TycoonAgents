@@ -2597,9 +2597,45 @@ function finishRelayRun(tycoonDir, agentsDir, activityFile, payload, workerId, n
     };
     if (payload.session_id) record.sessionId = payload.session_id;
     fs.appendFileSync(activityFile, JSON.stringify(record) + "\n", "utf8");
+    return true;
   } catch (e) {
     relayFailOpenOnce(tycoonDir, String(e && e.message ? e.message : e));
   }
+}
+
+/** True when a relay's final report DECLARES provider-unavailable: a "verdict: provider-unavailable" line, or a first non-empty line starting with it (decoration and a Status/Result/Verdict label allowed). */
+function reportDeclaresProviderUnavailable(report) {
+  if (typeof report !== "string") return false;
+  const deco = "[\\s`*_>#-]*";
+  const verdictLine = new RegExp("^" + deco + "verdict" + deco + ":" + deco + "provider-unavailable\\b", "im");
+  if (verdictLine.test(report)) return true;
+  const first = report.split(/\r?\n/).find((l) => l.trim() !== "");
+  if (first === undefined) return false;
+  return new RegExp("^" + deco + "(?:(?:status|result|verdict)" + deco + ":" + deco + ")?provider-unavailable\\b", "i").test(first);
+}
+
+/**
+ * SubagentStop: a relay run whose final report says provider-unavailable did not do the work.
+ * SubagentStop maps to TaskCompleted + idle, so this appends a ProviderError AFTER it (same order as
+ * StopFailure) to leave the agent in the existing "error" state with the reason and server name.
+ */
+function recordRelayProviderUnavailable(agentsDir, activityFile, payload, workerId, report, now) {
+  try {
+    if (!reportDeclaresProviderUnavailable(report)) return;
+    const agent = relayAgentOf(agentsDir, payload, workerId);
+    const server = agent ? readRelayServer(agentsDir, agent) : "";
+    if (!server) return;
+    const record = {
+      event: "ProviderError",
+      kind: "provider-unavailable",
+      reason: "provider-unavailable",
+      workerId: agent,
+      message: "provider-unavailable: " + agent + " could not reach its provider (" + server + ")",
+      at: now,
+    };
+    if (payload.session_id) record.sessionId = payload.session_id;
+    fs.appendFileSync(activityFile, JSON.stringify(record) + "\n", "utf8");
+  } catch { /* never break the hook */ }
 }
 
 // A single assistant transcript entry's billable/cache-read token split, or
@@ -2778,6 +2814,31 @@ function captureOrchestratorTokens(payload, tycoonDir) {
   }
 }
 
+/**
+ * Diagnostic: when `.claude/tycoon/capture-stop-payloads` exists, append the raw Stop/SubagentStop
+ * payload (all keys; strings over 300 chars truncated) to hook-event-samples.jsonl (300-line cap).
+ * Never throws, never alters any other behaviour.
+ */
+function captureStopPayload(tycoonDir, hookEvent, payload) {
+  try {
+    if (!fs.existsSync(path.join(tycoonDir, "capture-stop-payloads"))) return;
+    const shorten = (v, depth) => {
+      if (typeof v === "string") return v.length > 300 ? v.slice(0, 300) + "…[+" + (v.length - 300) + " chars]" : v;
+      if (depth > 12 || v === null || typeof v !== "object") return v;
+      if (Array.isArray(v)) return v.map((x) => shorten(x, depth + 1));
+      const out = {};
+      for (const k of Object.keys(v)) out[k] = shorten(v[k], depth + 1);
+      return out;
+    };
+    const samplesFile = path.join(tycoonDir, "hook-event-samples.jsonl");
+    let lineCount = 0;
+    try { lineCount = fs.readFileSync(samplesFile, "utf8").split("\n").filter(Boolean).length; } catch {}
+    if (lineCount >= 300) return;
+    const at = Date.now();
+    fs.appendFileSync(samplesFile, JSON.stringify({ diagnostic: true, event: hookEvent, at, capturedAt: new Date(at).toISOString(), rawEventName: payload && payload.hook_event_name, keys: payload && typeof payload === "object" ? Object.keys(payload) : [], payload: shorten(payload, 0) }) + "\n", "utf8");
+  } catch { /* never let diagnostics break the hook */ }
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
@@ -2824,6 +2885,9 @@ function main(raw) {
     process.exit(0);
   }
 
+  // Opt-in (marker file) raw capture of Stop/SubagentStop; observational only.
+  if (hookEvent === "SubagentStop" || hookEvent === "Stop") captureStopPayload(tycoonDir, hookEvent, payload);
+
   // -------------------------------------------------------------------------
   // SubagentStop: pop the matching agent off the stack and capture its tokens.
   // SubagentStop payloads usually omit tool_input/usage, so we fall back to
@@ -2849,6 +2913,18 @@ function main(raw) {
     // instead of by transcript-keyword/subagentType/LIFO heuristics — the
     // direct cause of the live swapped-SubagentStop-reports regression.
     const instanceId = typeof payload.agent_id === "string" && payload.agent_id !== "" ? payload.agent_id : "";
+
+    // Foreign side-agent stop (e.g. Claude Code's internal next-prompt
+    // suggestion agent): empty/missing agent_type AND an agent_id that no
+    // tracked spawn entry carries. Popping here would LIFO-remove a real,
+    // still-running worker and log its completion; so touch nothing.
+    if (instanceId && !(typeof payload.agent_type === "string" && payload.agent_type.trim() !== "")) {
+      try {
+        const cur = readJsonSafe(activeAgentFile);
+        const st = cur && Array.isArray(cur.stack) ? cur.stack : [];
+        if (!st.some((e) => e && e.instanceId === instanceId)) process.exit(0);
+      } catch { /* fail open: fall through to existing behaviour */ }
+    }
 
     const popped = popMatchedAgent(activeAgentFile, { subagentType, transcriptPath, keywordsConfig, instanceId });
     const workerId = (popped && popped.agentId) || "orchestrator";
@@ -2922,7 +2998,8 @@ function main(raw) {
     try {
       fs.appendFileSync(activityFile, JSON.stringify(record) + "\n", "utf8");
     } catch { /* ignore */ }
-    finishRelayRun(tycoonDir, agentsDir, activityFile, payload, workerId, at);
+    const relayErrorRecorded = finishRelayRun(tycoonDir, agentsDir, activityFile, payload, workerId, at);
+    if (!relayErrorRecorded) recordRelayProviderUnavailable(agentsDir, activityFile, payload, workerId, rawReport, at);
     process.exit(0);
   }
 

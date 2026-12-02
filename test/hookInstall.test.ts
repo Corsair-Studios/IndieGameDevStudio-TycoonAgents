@@ -1125,3 +1125,75 @@ test("rewriteMcpJsonBridgePaths: adds TYCOON_PROJECT_DIR to an existing gemini e
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// --- bridge closure completeness checks ---
+
+import { findMissingBridgeFiles, describeMissingBridgeFiles, copyMcpBridgeHooksChecked, bridgeFilesForConfig } from "../src/host/vscode/hookInstall";
+
+test("findMissingBridgeFiles: missing dir, missing file and a directory-named entry all count as missing", () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "tycoon-missing-"));
+  try {
+    assert.deepEqual(findMissingBridgeFiles(path.join(d, "nope"), ["a.cjs", "b.cjs"]), ["a.cjs", "b.cjs"]);
+    fs.writeFileSync(path.join(d, "a.cjs"), "x");
+    fs.mkdirSync(path.join(d, "c.cjs"));
+    assert.deepEqual(findMissingBridgeFiles(d, ["a.cjs", "b.cjs", "c.cjs"]), ["b.cjs", "c.cjs"]);
+    assert.deepEqual(findMissingBridgeFiles(d, []), []);
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("describeMissingBridgeFiles: empty when nothing is missing, otherwise names every file, reason and the folder", () => {
+  assert.equal(describeMissingBridgeFiles([], "/h"), "");
+  const t = describeMissingBridgeFiles([{ file: "bridge-result.cjs", reason: "source not found" }, { file: "binDiscovery.cjs", reason: "copy failed" }], "/proj/.claude/hooks");
+  for (const s of ["bridge-result.cjs", "source not found", "binDiscovery.cjs", "copy failed", "/proj/.claude/hooks"]) assert.ok(t.includes(s), s);
+});
+
+const CODEX_CFG = { command: "node", args: [".claude/hooks/codex-app-server-mcp.cjs"] };
+
+test("copyMcpBridgeHooksChecked: Codex closure with unresolved bridge-result and binDiscovery reports both and still copies the rest", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tycoon-chk-"));
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), "tycoon-chk2-"));
+  const root3 = fs.mkdtempSync(path.join(os.tmpdir(), "tycoon-chk3-"));
+  const srcDir = fs.mkdtempSync(path.join(os.tmpdir(), "tycoon-chksrc-"));
+  try {
+    for (const f of MCP_BRIDGE_HOOK_FILES) fs.writeFileSync(path.join(srcDir, f), "// " + f);
+    const unresolved = new Set(["bridge-result.cjs", "binDiscovery.cjs"]);
+    const expected = bridgeFilesForConfig(CODEX_CFG);
+    assert.ok(expected.includes("binDiscovery.cjs") && expected.includes("codex-mcp-launcher.cjs"));
+    const r = copyMcpBridgeHooksChecked(root, CODEX_CFG, (f) => (unresolved.has(f) ? undefined : path.join(srcDir, f)));
+    assert.deepEqual(r.copied.sort(), ["codex-app-server-mcp.cjs", "codex-mcp-launcher.cjs"]);
+    assert.deepEqual(r.missing.map((m) => m.file).sort(), ["binDiscovery.cjs", "bridge-result.cjs"]);
+    assert.ok(r.missing.every((m) => m.reason === "source not found"));
+    // A resolver returning a non-existent path is also "source not found".
+    const r2 = copyMcpBridgeHooksChecked(root2, CODEX_CFG, (f) => path.join(srcDir, "gone-" + f));
+    assert.deepEqual(r2.copied, []);
+    assert.equal(r2.missing.length, expected.length);
+    // Complete closure: nothing missing.
+    const r3 = copyMcpBridgeHooksChecked(root3, CODEX_CFG, (f) => path.join(srcDir, f));
+    assert.deepEqual(r3.missing, []);
+    assert.equal(r3.copied.length, expected.length);
+  } finally {
+    for (const d of [root, root2, root3, srcDir]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("copyMcpBridgeHooks: still returns string[] and warns with the missing-files text; a complete copy does not warn", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tycoon-warn-"));
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), "tycoon-warn2-"));
+  const srcDir = fs.mkdtempSync(path.join(os.tmpdir(), "tycoon-warnsrc-"));
+  try {
+    for (const f of MCP_BRIDGE_HOOK_FILES) fs.writeFileSync(path.join(srcDir, f), "// " + f);
+    const warnings: string[] = [];
+    const copied = copyMcpBridgeHooks(root, CODEX_CFG, (f) => (f === "bridge-result.cjs" ? undefined : path.join(srcDir, f)), (m) => warnings.push(m));
+    assert.ok(Array.isArray(copied) && copied.every((c) => typeof c === "string"));
+    assert.ok(!copied.includes("bridge-result.cjs"));
+    const expectedMsg = describeMissingBridgeFiles([{ file: "bridge-result.cjs", reason: "source not found" }], path.join(root, ".claude", "hooks"));
+    assert.ok(warnings.includes(expectedMsg), JSON.stringify(warnings));
+    const w2: string[] = [];
+    copyMcpBridgeHooks(root2, CODEX_CFG, (f) => path.join(srcDir, f), (m) => w2.push(m));
+    assert.deepEqual(w2, []);
+  } finally {
+    for (const d of [root, root2, srcDir]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});

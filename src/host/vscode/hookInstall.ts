@@ -1070,22 +1070,62 @@ function copyMcpBridgeHooksUngated(
   config: unknown,
   resolveSrc: (fileName: string) => string | undefined,
   warn: (message: string) => void = () => undefined,
-): string[] {
+): BridgeCopyResult {
   const copied: string[] = [];
+  const reasons = new Map<string, string>();
+  const destDir = path.join(projectRoot, ".claude", "hooks");
+  const expected = bridgeFilesForConfig(config);
   try {
-    const destDir = path.join(projectRoot, ".claude", "hooks");
-    for (const fileName of bridgeFilesForConfig(config)) {
-      const src = resolveSrc(fileName);
-      if (!src || !fs.existsSync(src)) continue;
-      fs.mkdirSync(destDir, { recursive: true });
-      syncRuntimeFile(src, path.join(destDir, fileName));
-      copied.push(fileName);
+    for (const fileName of expected) {
+      try {
+        const src = resolveSrc(fileName);
+        if (!src || !fs.existsSync(src)) {
+          reasons.set(fileName, "source not found");
+          continue;
+        }
+        fs.mkdirSync(destDir, { recursive: true });
+        syncRuntimeFile(src, path.join(destDir, fileName));
+        copied.push(fileName);
+      } catch (err) {
+        reasons.set(fileName, "copy failed");
+        warn(`TycoonAgents: bridge hook copy failed for ${fileName}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
     if (copied.length > 0) ensureCommonJsMarker(destDir);
   } catch (err) {
     warn(`TycoonAgents: bridge hook copy failed: ${err instanceof Error ? err.message : String(err)}`);
   }
-  return copied;
+  const missing = findMissingBridgeFiles(destDir, expected).map((file) => ({ file, reason: reasons.get(file) ?? "copy failed" }));
+  return { copied, missing };
+}
+
+/** A bridge file expected in the project hooks folder that is not there, with why. */
+export interface MissingBridgeFile {
+  file: string;
+  reason: string;
+}
+
+export interface BridgeCopyResult {
+  copied: string[];
+  missing: MissingBridgeFile[];
+}
+
+/** The files of `expected` that do not exist as files in `destDir`. Pure (read-only fs). */
+export function findMissingBridgeFiles(destDir: string, expected: ReadonlyArray<string>): string[] {
+  return expected.filter((f) => {
+    try {
+      return !fs.statSync(path.join(destDir, f)).isFile();
+    } catch {
+      return true;
+    }
+  });
+}
+
+/** End-user wording for a bridge copy shortfall; empty string when nothing is missing. */
+export function describeMissingBridgeFiles(missing: ReadonlyArray<MissingBridgeFile>, hooksDir: string): string {
+  if (missing.length === 0) return "";
+  const list = missing.map((m) => `${m.file} (${m.reason})`).join(", ");
+  return `TycoonAgents could not install these required files (project hooks folder: ${hooksDir}): ${list}. The MCP server that needs them cannot start. Run the install again; if it still fails, reinstall the extension.`;
 }
 
 const EXTENSION_BRIDGE_PATH_RE = /(?:^|[\\/])tycoonagents[^\\/]*[\\/]hooks[\\/]([^\\/]+)$/i;
@@ -1210,6 +1250,16 @@ function healInstalledHookCopiesUngated(
 
 /** Held under the hook-write gate so the approval guard never hashes a half-copied closure. */
 export function copyMcpBridgeHooks(projectRoot: string, config: unknown, resolveSrc: (fileName: string) => string | undefined, warn: (message: string) => void = () => undefined): string[] {
+  return withHookWrite(() => {
+    const r = copyMcpBridgeHooksUngated(projectRoot, config, resolveSrc, warn);
+    const msg = describeMissingBridgeFiles(r.missing, path.join(projectRoot, ".claude", "hooks"));
+    if (msg) warn(msg);
+    return r.copied;
+  });
+}
+
+/** Like {@link copyMcpBridgeHooks} but returns the missing closure files (with reasons) and leaves reporting to the caller. */
+export function copyMcpBridgeHooksChecked(projectRoot: string, config: unknown, resolveSrc: (fileName: string) => string | undefined, warn: (message: string) => void = () => undefined): BridgeCopyResult {
   return withHookWrite(() => copyMcpBridgeHooksUngated(projectRoot, config, resolveSrc, warn));
 }
 

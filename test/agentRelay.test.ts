@@ -320,3 +320,46 @@ test("section markers exist exactly once in a relay file", () => {
     assert.equal(relayed.split(m).length - 1, 1, m);
   }
 });
+
+// --- server readiness gate ---
+import { checkRelayServerReady, reconcileRelayDetailed } from "../src/core/agentRelay";
+
+test("checkRelayServerReady: unknown registry is ready; Set, array and empty set are checked", () => {
+  assert.deepEqual(checkRelayServerReady("codex-write"), { ready: true });
+  assert.deepEqual(checkRelayServerReady("codex-write", undefined), { ready: true });
+  assert.deepEqual(checkRelayServerReady("codex-write", null), { ready: true });
+  assert.deepEqual(checkRelayServerReady("codex-write", new Set(["codex-write", "x"])), { ready: true });
+  assert.deepEqual(checkRelayServerReady("codex-write", ["a", "codex-write"]), { ready: true });
+  const no = { ready: false, reason: "server-not-registered", server: "codex-write" };
+  assert.deepEqual(checkRelayServerReady("codex-write", new Set(["codex"])), no);
+  assert.deepEqual(checkRelayServerReady("codex-write", ["codex"]), no);
+  assert.deepEqual(checkRelayServerReady("codex-write", new Set()), no);
+});
+
+test("reconcileRelayDetailed: unregistered server refuses convert and regenerate, leaving content unchanged", () => {
+  const ordinary = agentFile();
+  const r = reconcileRelayDetailed(ordinary, { target: CODEX_WRITE }, { registeredServers: new Set(["codex"]) });
+  assert.equal(r.content, ordinary);
+  assert.deepEqual(r.notReady, { reason: "server-not-registered", server: "codex-write" });
+  assert.ok(r.notices.some((n) => n.includes("codex-write")));
+
+  const relayed = convertToRelay(ordinary, CODEX)!;
+  const r2 = reconcileRelayDetailed(relayed, { target: GEMINI }, { registeredServers: [] });
+  assert.equal(r2.content, relayed);
+  assert.deepEqual(r2.notReady, { reason: "server-not-registered", server: "gemini" });
+});
+
+test("reconcileRelayDetailed: omitted or containing set behaves as before; revert is never refused", () => {
+  const ordinary = agentFile();
+  const base = reconcileRelayDetailed(ordinary, { target: CODEX_WRITE });
+  assert.equal(base.notReady, undefined);
+  assert.notEqual(base.content, ordinary);
+  assert.equal(base.content, reconcileRelay(ordinary, { target: CODEX_WRITE }));
+  const withSet = reconcileRelayDetailed(ordinary, { target: CODEX_WRITE }, { registeredServers: new Set(["codex-write"]) });
+  assert.equal(withSet.notReady, undefined);
+  assert.equal(withSet.content, base.content);
+  assert.equal(reconcileRelayDetailed(ordinary, { target: CODEX_WRITE }, { registeredServers: null }).content, base.content);
+  const rev = reconcileRelayDetailed(base.content, null, { registeredServers: new Set() });
+  assert.equal(rev.notReady, undefined);
+  assert.equal(rev.content, ordinary);
+});

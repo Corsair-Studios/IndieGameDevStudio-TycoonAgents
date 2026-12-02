@@ -93,6 +93,9 @@ test('saveRouting with a foreign-vendor slot: routingSaved precedes routingServe
     const inFailed = setup.failed.some((f) => f.server === 'codex' && typeof f.error === 'string');
     assert.ok(inRegistered !== inFailed, `codex must be registered or failed: ${JSON.stringify(setup)}`);
     if (setup.registered.length === 0) assert.equal(setup.newChatHint, false, 'no hint without a registration');
+    // Readiness check: a server still absent after the retry is reported once, naming the agent that needs it.
+    assert.equal(new Set(setup.failed.map((f) => f.server)).size, setup.failed.length, `one failed entry per server: ${JSON.stringify(setup.failed)}`);
+    if (inFailed) assert.match(setup.failed.find((f) => f.server === "codex").error, /agent "coding-specialist"/);
     // A re-save with the same profile registers nothing new (unchanged slot).
     const before = rec.events.filter((e) => e.type === 'routingServerSetup').length;
     await saveRouting(runtime, foreignProfile);
