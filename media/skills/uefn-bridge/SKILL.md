@@ -105,153 +105,126 @@ This starts everything — bridge, launcher, and Tools-menu entries — in one c
 - `Content/Python/uefn_bridge.py` runs a tick-pumped IPC listener inside UEFN
 - Claude Code's MCP server (`uefn`) communicates via file-based IPC in the OS temp directory (`uefn_bridge/`)
 
-## Routing: `uefn-bridge` (ours) vs. `unreal-engine-mcp` (Epic's official server)
+## Routing: Power Tools (`uefn_*`) vs. Epic's MCP server (`unreal-engine-mcp`)
 
-Two UEFN MCP servers may be installed side by side: ours (server id
-`uefn-bridge`, this skill, tools `uefn_*`) and Epic's official server
-(server id `unreal-engine-mcp`, gateway tools `call_tool` /
-`describe_toolset` / `list_toolsets`). They see **different object
-models** — decide which one to call BEFORE you call anything, not after a
-failed probe. These are hard defaults; never stop to ask the user which
-server to use. The disambiguating question: **"Is this a Scene Graph
-entity, or a classic actor?"** In a large existing project, almost
-everything is a classic actor.
+Two UEFN MCP servers may be installed side by side: Power Tools (this skill,
+tools `uefn_*`) and Epic's server (our `.mcp.json` key `unreal-engine-mcp`,
+server `unreal-mcp`). They see **different object models**, so decide which
+one to call BEFORE you call anything. These are hard defaults; never stop to
+ask the user which server to use. The disambiguating question: **"Is this a
+Scene Graph entity, or a classic actor?"** In a large existing project,
+almost everything is a classic actor.
 
-- **Classic actors in the level, reads/queries/analysis at scale → ALWAYS
-  `uefn-bridge`.** Finding actors by label or class, reading/setting
-  properties in bulk, locations of many actors, tags, dependencies,
-  textures, materials, Niagara usage, audits, level info. Epic's
-  `FindEntities` cannot see classic actors at all — on a real
-  44,753-actor project it returned **0** matches.
-- **Moderation scanning and reporting → ALWAYS `uefn-bridge`**
-  (`uefn_moderation_scan`, `uefn_moderation_report`) — there is no choice
-  to present here.
-- **Scene Graph entities and their components → ALWAYS
-  `unreal-engine-mcp`'s `ValkyrieToolset.EntityToolset`** (`CreateEntity`,
-  `AddComponent`, `GetComponents`, `GetEntityTransform`, component
-  properties). We have no equivalent.
-- **Authoring / write operations we do not implement → ALWAYS
-  `unreal-engine-mcp`.** Placing devices and event bindings
-  (`DeviceToolset`), compiling Verse (`VerseToolset.BuildAll`), pushing
-  live changes and session control (`SessionToolset.PushChanges` /
-  `StartGame` / `StopGame`), viewport capture
-  (`EditorAppToolset.CaptureViewport`), and Niagara/UMG/Physics authoring.
-- **Bulk query at scale → ALWAYS `uefn-bridge`.** Anything over hundreds
-  or thousands of actors, anything needing pagination or glob matching.
-  Epic's `GetVisibleActors` returns only viewport-visible actors (1,336 of
-  44,753 on the real project) as bare `refPath` strings with no labels,
-  no locations, and no filtering.
-- **Visual checks → Epic's Scene Capture toolset by default** (added in
-  43.00; returns images to the agent). Use it to look at the level or a
-  device after a change instead of guessing from property reads.
-- **Prefab, Player State and Curve Atlas toolsets → ALWAYS
-  `unreal-engine-mcp`** (all added in 43.00). We have no equivalent.
-- **Classic devices → placing and option edits via Epic's `DeviceToolset`**
-  (43.00 added classic-device support: options can be listed and set, with
-  the same validation as the Details panel). Reading or bulk-editing many
-  existing classic actors stays with `uefn-bridge`.
-- **The live `tools/list` (and `list_toolsets` / `describe_toolset`) from
-  Epic's server overrides this table.** If a toolset or tool named here is
-  missing or renamed there, trust the live listing.
+- **Anything Power Tools covers stays on the `uefn_*` MCP tools** (classic
+  actors, bulk reads and edits, tags, textures, materials, Niagara usage,
+  dependencies, audits, moderation, Verse check). They are the default route,
+  and the only one with pagination and glob filters for thousands of actors.
+- **Everything else goes to Epic's server**, using the toolset table below.
+- Epic's server also lists `powertools_toolset.PowerToolsInspect`,
+  `powertools_toolset.PowerToolsScan` and `powertools_toolset.PowerToolsEdit`
+  as native toolsets when Power Tools is installed. Prefer the `uefn_*` MCP
+  tools over those.
+- **The live `list_toolsets` / `describe_toolsets` output overrides this
+  table.** If a toolset or tool named here is missing or renamed, trust the
+  live listing.
 
-Full measured evidence: [`docs/UEFN-MCP-COMPARISON.md`](../../../docs/UEFN-MCP-COMPARISON.md).
-
-### Operational gotchas when calling Epic's server (measured 2026-08-20)
-
-- `call_tool` takes the **short** tool name (e.g. `FindEntities`) — the
-  fully-qualified form (e.g. `ValkyrieToolset.EntityToolset.FindEntities`)
-  returns `"Unknown tool"`.
-- `describe_toolset`'s parameter is `toolset_name`; getting it wrong
-  returns HTTP 200 with `isError` set and a plain-text body, not a
-  JSON-RPC error.
-- Epic's gateway costs **2 discovery round trips** (`list_toolsets`, then
-  `describe_toolset`) before any real call.
-- Epic's own docs warn: "MCP tool calls can cause the editor to hitch and
-  hang."
-- `PushChanges` / `StopGame` need a live session — `GetSessionStatus`
-  returned `"Disconnected"` when idle.
-- Epic notes coordinate-system translation issues between XYZ and
-  Left-Up-Forward.
-
-### Epic MCP setup (UEFN 43.00)
+### Epic MCP setup
 
 1. In UEFN open **Edit > Editor Preferences > Agentic Workflows > Model
-   Context Protocol** (MCP settings are editor-wide) and
-   make sure the server is running; press **Start Server** if it is not.
-2. The default port is **8000**. If another service uses it, change
-   **Server Port Number** in the same panel.
-3. In a TycoonAgents project, use the pack's `unreal-engine-mcp` entry
-   (`media/mcp/catalog.json`, `http://127.0.0.1:8000/mcp` by default) rather
-   than the `.mcp.json` that **Generate Client Config** writes into the
-   FortniteGame folder. If you change **Server Port Number** in UEFN, update
-   the URL of the `unreal-engine-mcp` entry (the project's .mcp.json / MCP
-   settings) to the same port.
-4. Epic's toolsets are discovered through its toolset registry; call
-   `list_toolsets` then `describe_toolset` before the first real call.
+   Context Protocol** (editor-wide) and press **Start Server** if it is not
+   running. The default port is **8000**; change **Server Port Number** in the
+   same panel if another service uses it.
+2. In a TycoonAgents project use the pack's `unreal-engine-mcp` entry
+   (`media/mcp/catalog.json`, `http://127.0.0.1:8000/mcp` by default, streamable
+   HTTP) rather than the `.mcp.json` that **Generate Client Config** writes into
+   the FortniteGame folder. If you change the port, change the entry's URL to match.
 
-### Hangs and call hygiene
+### Gateway call pattern
 
-Epic documents that MCP tool calls can make the editor hitch or hang (under
-investigation). Keep calls small and targeted, prefer one narrow query to a
-broad sweep, and check session status (`SessionToolset`
-`GetSessionStatus`) before any long operation such as a big batch, a play
-session, or a large Python run.
+Epic's server exposes only four top-level tools: `list_toolsets`,
+`describe_toolsets`, `describe_tools` and `call_tool` (`toolset_name`,
+`tool_name`, `arguments`). It holds 100 toolsets and about 1,460 tools, so
+never guess names:
 
-### Exec Python (Epic)
+1. `list_toolsets` to see what exists.
+2. `describe_toolsets` (or `describe_tools` for one tool) for exact tool names,
+   descriptions and argument schemas. Call it for any toolset not in the table
+   below.
+3. `call_tool` with the toolset name, the tool name and its arguments.
 
-43.00 adds an Exec Python tool that runs with the full Unreal Python API
-and has no safety checks. The editor freezes until the script ends, and
-content made this way is not checked against publishing rules.
+Each tool is marked read `[r]`, write `[w]` or execute `[e]`. **Prefer `[r]`
+tools.** `[w]` and `[e]` tools change the user's project or editor, so use them
+only when the task asks for a change.
 
-- Prefer a purpose-built tool (a toolset call, or `uefn-bridge`) whenever one
-  exists; use Exec Python only for actions no tool supports or for
-  hundreds of actions where you can wait.
-- Have the agent call `read_me` first for the session rules, and test on a
-  small batch (about 10 items) before scaling up.
-- TycoonAgents guidance (not an Epic requirement): wrap edits in an undoable
-  editor transaction so the user can Ctrl+Z them.
-- Confirm with the user before any destructive script (deleting, overwriting,
-  or mass-modifying actors or assets). Save work first.
-- Python toolsets use XYZ coordinates, not UEFN's Left-Up-Forward (LUF);
-  check converted positions in the level.
+Coordinates: Epic's tools take and return engine-native XYZ
+(Forward-Right-Up), while the editor shows LUF. Convert when talking to the
+user. Tools with a `client_id` argument can run on a play-session client; get
+ids from `ValkyrieFortniteToolset.SessionToolset` `ListClients`.
 
-### Programmatic scripting sandbox (MCP Python)
+### Which Epic toolset for which task
 
-Scripts run through Epic's programmatic scripting toolset (the page names
-`ProgrammaticToolset` and `PythonScriptingTools`) are sandboxed:
+| Task | Toolset | Key tools |
+|------|---------|-----------|
+| Verse tags on actors | `VerseTagsEditor.VerseTagsEditorSubsystem` | `ListTags`, `GetActorTags`, `FindActorsWithTags`, `AddActorTags` |
+| Scene Graph entities, prefabs | `EntityEditor.SceneGraphEditorSubsystem` | `ListEntities`, `CreateEntity`, `AddComponent`, `GetComponents`, `GetEntityTransform` |
+| Creative devices (classic and Verse), options, event bindings | `CreativeDeviceTools.CreativeDeviceSubsystem` | `ListDeviceAssets`, `ListClassicDeviceOptions`, `SetClassicDeviceOption`, `ListEventBindings`, `AddEventBinding` |
+| PCG graphs | `PCGToolset.PCGToolset` | `GetGraphStructure`, `CreateGraph`, `AddNode`, `ExecuteGraphInstance` |
+| Verse source, build | `SolarisEditor.VerseSourceEditorSubsystem` | `ReadFile`, `SearchFiles`, `WriteFile`, `BuildAll`, `GetLastBuildDiagnostics` |
+| Revision control (every tool is `[e]`) | `ValkyrieEditor.ValkyrieRevisionControl` | `GetRevisionControlStatus`, `CheckIn`, `SyncToRevision` |
+| Open project | `ValkyrieEditor.ValkyrieProjectManager` | `GetMainOpenedProject`, `ListOpenedProjects` |
+| Memory budget | `ValkyrieFortniteToolset.MemoryCalculationToolset` | `GetSummary`, `ListPackages` |
+| Upload and download size, publishing limits | `ValkyrieEditor.ValkyrieProjectSize` | `FetchProjectSizeStats`, `FetchProjectLimits` |
+| Play session, Verse output | `ValkyrieFortniteToolset.SessionToolset` | `ListClients`, `StartSession`, `PushChanges`, `GetVerseOutput`, `GetSessionStatus` |
+| Player input in a running game | `InputToolset.InputToolset` | `ApplyInput`, `IsInputApplied` |
+| Fab library | `EmporiumToolset.FabLibraryToolset` | `SearchFabMyLibrary`, `SearchFabListings`, `InstallFabListing` |
+| Find and place actors in the level | `EditorToolset.LevelToolset` | `FindActors`, `AddToSceneFromAsset`, `GetCurrentLevel` |
+| Actor transforms, labels, tags | `EditorToolset.ActorToolset` | `GetActorTransform`, `SetActorTransform`, `GetTags`, `AddTag` |
+| Find and inspect assets | `EditorToolset.AssetToolset` | `FindAssets`, `GetDependencies`, `GetReferencers` |
+| Material instances | `EditorToolset.MaterialInstanceToolset` | `ListParameters`, `SetScalarParameter` |
+| Object properties | `EditorToolset.ObjectToolset` | `GetProperties`, `SetProperties` |
+| Viewport images | `SceneCaptureToolset.SceneCaptureToolset` | `CaptureEditorViewport`, `CaptureGameViewport` |
+| Output log | `ConsoleToolset.LogsToolset` | `GetLogEntries`, `GetLogCategories` |
+| Agent skills | `ToolsetRegistry.AgentSkillToolset` | `ListSkills`, `GetSkills` |
+| Python scripting | `editor_toolset.toolsets.python_scripting.PythonScriptingTools` | `read_me`, `execute_python`, `search_symbols` |
 
-- No `unreal` module. Only `json`, `math`, `datetime`, `copy`, `re` and
-  `time` may be imported, at the top of the script.
-- Define `async def run():` and return a dictionary. Wait with
-  `await sleep(seconds)` (max 10 seconds per call); `time.sleep` does not work.
-- Call `get_execution_environment` first for the exact rules of the editor
-  build. Scripts written before 43.00 need `async def run():` and an `await`
-  before each `execute_tool` call.
+### `execute_python`
 
-### PCG (procedural content generation) via Epic MCP
+Runs arbitrary Python unsandboxed on the editor's game thread, so the editor
+freezes until the script ends and the content is not checked against
+publishing rules. Prefer a purpose-built tool whenever one exists; use it for
+actions no tool supports or for hundreds of actions. Call `read_me` first,
+test on a small batch (about 10 items) before scaling up, wrap edits in an
+undoable editor transaction so the user can Ctrl+Z them, and confirm with the
+user before any destructive or mass-modifying script.
 
-43.00 adds a PCG toolset that lets an agent create and edit PCG graphs.
-For repeatable spatial systems (vegetation scatter, city blocks, roads,
-biomes), not one-off placement:
+A pre-run check rejects scripts with non-top-level imports, star imports, or
+blocking calls: `urllib`/`requests`, `socket.create_connection`, `ftplib`,
+`smtplib`, `subprocess.run`/`call`/`check_*`, `time.sleep`, and
+`unreal.ToolsetRegistry.execute_tool`. Wait with asyncio
+(`await asyncio.sleep(...)`) and call tools from inside a script with
+`await call_tool(name, **arguments)`.
+
+### Call hygiene
+
+MCP tool calls can make the editor hitch or hang. Keep calls small and
+targeted, prefer one narrow query to a broad sweep, and check
+`SessionToolset` `GetSessionStatus` before a long operation such as a big
+batch, a play session, or a large Python run.
+
+### PCG (procedural content generation)
+
+Use `PCGToolset.PCGToolset` for repeatable spatial systems (vegetation
+scatter, city blocks, roads, biomes), not one-off placement:
 
 1. Confirm the Epic MCP server is running.
-2. Read the skill first: list the available skills, then read
-   `Skill_PCGGraphGeneration`. Reading it is a required part of session
-   setup. Other skills the page names include `Skill_PCGShapeGrammarDefinition`,
-   `Skill_PCGBiomeCore` (needs the **PCG Biome Core** plugin enabled),
-   `Skill_PCGBiomeCoreRefinement` and `Skill_InstantLevelOperations`.
-3. Reference existing example graphs (PCG folder: Epic > PCG > SampleContent
-   and Epic > PCG > Primitives > Examples) and duplicate and adapt a close one
-   instead of building from scratch.
+2. Read the PCG skills first with `ToolsetRegistry.AgentSkillToolset`
+   (`ListSkills`, then `GetSkills`).
+3. Duplicate and adapt a close existing example graph instead of building from
+   scratch.
 4. Have the user select the relevant assets or actors first; propose a plan
-   or graph review before executing; then edit incrementally and let the user
-   course-correct.
-5. To inspect PCG attributes use the **Data View** tool by name. It returns
-   one node's output from the graph's last run; the first request only turns
-   inspection on, so run the graph again, and ask for a specific attribute or
-   point range. Nodes that run more than once (inside loops) are unsupported.
-6. Keep requests narrow (one graph at a time); most PCG tools return full
-   results.
+   or graph review before executing; then edit incrementally.
+5. To inspect a node's output after a run use `GetNodeDataView` (marked `[w]` but it only inspects); ask for a
+   specific attribute or point range, and keep requests to one graph at a time.
 
 ## Available MCP Tools
 
