@@ -5,7 +5,7 @@
  */
 
 // Source-anchor coverage for the "Routing: our bridge vs. Epic's official
-// UEFN MCP" section of media/skills/uefn-bridge/SKILL.md (~118-166).
+// UEFN MCP" section of media/skills/uefn-bridge/SKILL.md.
 //
 // Tests ONLY the tracked copy under media/skills/uefn-bridge/SKILL.md.
 // .claude/skills/uefn-bridge/SKILL.md is gitignored and does not exist on a
@@ -92,13 +92,13 @@ test("the never-ask rule is present", () => {
   );
 });
 
-test("Scene Graph entities are routed to Epic's EntityToolset", () => {
+test("Scene Graph entities are routed to Epic's EntityEditor.SceneGraphEditorSubsystem", () => {
   const source = readSkillSource();
   assertContains(source, "Scene Graph entities", "the Scene Graph entities bullet lead-in");
   assertContains(
     source,
-    "`ValkyrieToolset.EntityToolset`",
-    "Scene Graph entities routed to Epic's ValkyrieToolset.EntityToolset",
+    "`EntityEditor.SceneGraphEditorSubsystem`",
+    "Scene Graph entities routed to Epic's EntityEditor.SceneGraphEditorSubsystem",
   );
 });
 
@@ -109,7 +109,7 @@ test("authoring / write operations are routed to Epic, naming BuildAll and PushC
     "**Authoring / write operations we do not implement → ALWAYS\n  `unreal-engine-mcp`.**",
     "the authoring/write-operations-to-Epic claim",
   );
-  assertContains(source, "VerseToolset.BuildAll", "BuildAll named as an Epic-only authoring tool");
+  assertContains(source, "VerseSourceEditorSubsystem.BuildAll", "BuildAll named as an Epic-only authoring tool");
   assertContains(
     source,
     "SessionToolset.PushChanges",
@@ -124,7 +124,7 @@ test("the short-tool-name gotcha is recorded", () => {
     "`call_tool` takes the **short** tool name",
     "the short-tool-name gotcha for Epic's call_tool",
   );
-  assertContains(source, '"Unknown tool"', "the Unknown tool failure mode for fully-qualified names");
+  assertContains(source, '"not found"', "the not found failure mode for fully-qualified names");
 });
 
 test("the 44,753-actor evidence figure is present", () => {

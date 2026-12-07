@@ -105,28 +105,67 @@ This starts everything — bridge, launcher, and Tools-menu entries — in one c
 - `Content/Python/uefn_bridge.py` runs a tick-pumped IPC listener inside UEFN
 - Claude Code's MCP server (`uefn`) communicates via file-based IPC in the OS temp directory (`uefn_bridge/`)
 
-## Routing: Power Tools (`uefn_*`) vs. Epic's MCP server (`unreal-engine-mcp`)
+## Routing: `uefn-bridge` (ours) vs. `unreal-engine-mcp` (Epic's official server)
 
-Two UEFN MCP servers may be installed side by side: Power Tools (this skill,
-tools `uefn_*`) and Epic's server (our `.mcp.json` key `unreal-engine-mcp`,
-server `unreal-mcp`). They see **different object models**, so decide which
-one to call BEFORE you call anything. These are hard defaults; never stop to
-ask the user which server to use. The disambiguating question: **"Is this a
-Scene Graph entity, or a classic actor?"** In a large existing project,
-almost everything is a classic actor.
+Two UEFN MCP servers may be installed side by side: ours (server id
+`uefn-bridge`, this skill, tools `uefn_*`) and Epic's official server
+(server id `unreal-engine-mcp`, gateway tools `call_tool` /
+`describe_toolsets` / `describe_tools` / `list_toolsets`). They see
+**different object models** — decide which one to call BEFORE you call
+anything, not after a failed probe. These are hard defaults; never stop to ask the user which
+server to use. The disambiguating question: **"Is this a Scene Graph
+entity, or a classic actor?"** In a large existing project, almost
+everything is a classic actor.
 
-- **Anything Power Tools covers stays on the `uefn_*` MCP tools** (classic
-  actors, bulk reads and edits, tags, textures, materials, Niagara usage,
-  dependencies, audits, moderation, Verse check). They are the default route,
-  and the only one with pagination and glob filters for thousands of actors.
-- **Everything else goes to Epic's server**, using the toolset table below.
-- Epic's server also lists `powertools_toolset.PowerToolsInspect`,
-  `powertools_toolset.PowerToolsScan` and `powertools_toolset.PowerToolsEdit`
-  as native toolsets when Power Tools is installed. Prefer the `uefn_*` MCP
-  tools over those.
+- **Classic actors in the level, reads/queries/analysis at scale → ALWAYS
+  `uefn-bridge`.** Finding actors by label or class, reading/setting
+  properties in bulk, locations of many actors, tags, dependencies,
+  textures, materials, Niagara usage, audits, level info, Verse check. They
+  are the only route with pagination and glob filters for thousands of
+  actors. Epic's entity listing cannot see classic actors at all — on a real
+  44,753-actor project it returned **0** matches.
+- **Moderation scanning and reporting → ALWAYS `uefn-bridge`**
+  (`uefn_moderation_scan`, `uefn_moderation_report`) — there is no choice
+  to present here.
+- **Scene Graph entities and their components → ALWAYS
+  `unreal-engine-mcp`'s `EntityEditor.SceneGraphEditorSubsystem`**
+  (`CreateEntity`, `AddComponent`, `GetComponents`, `GetEntityTransform`,
+  prefabs). We have no equivalent.
+- **Authoring / write operations we do not implement → ALWAYS
+  `unreal-engine-mcp`.** Placing devices, device options and event bindings
+  (`CreativeDeviceTools.CreativeDeviceSubsystem`), compiling Verse
+  (`VerseSourceEditorSubsystem.BuildAll`), pushing live changes and session
+  control (`SessionToolset.PushChanges` / `StartGame` / `StopGame`), and
+  Niagara/UMG/PCG/Sequencer authoring.
+- **Bulk query at scale → ALWAYS `uefn-bridge`.** Anything over hundreds
+  or thousands of actors, anything needing pagination or glob matching.
+  Epic's visible-actor listing returns only viewport-visible actors (1,336
+  of 44,753 on the real project) as bare `refPath` strings with no labels,
+  no locations, and no filtering.
+- **Visual checks → Epic's Scene Capture toolset by default** (returns
+  images to the agent). Use it to look at the level or a device after a
+  change instead of guessing from property reads.
+- **Epic's `powertools_toolset.PowerToolsInspect`, `PowerToolsScan` and
+  `PowerToolsEdit` entries** appear when Power Tools is installed. Prefer
+  the `uefn_*` MCP tools over those.
 - **The live `list_toolsets` / `describe_toolsets` output overrides this
-  table.** If a toolset or tool named here is missing or renamed, trust the
-  live listing.
+  list and the toolset table below.** If a toolset or tool named here is
+  missing or renamed there, trust the live listing.
+
+Full measured evidence: [`docs/UEFN-MCP-COMPARISON.md`](../../../docs/UEFN-MCP-COMPARISON.md).
+
+### Operational gotchas when calling Epic's server
+
+- `call_tool` takes the **short** tool name (e.g. `ListEntities`) with
+  `toolset_name` passed separately — the fully-qualified form (e.g.
+  `EntityEditor.SceneGraphEditorSubsystem.ListEntities`) returns a
+  `"not found"` error.
+- Errors come back as HTTP 200 with `isError` set and a plain-text body,
+  not a JSON-RPC error.
+- Epic's gateway costs **2 discovery round trips** (`list_toolsets`, then
+  `describe_toolsets`) before any real call.
+- `PushChanges` / `StopGame` need a live session — check `GetSessionStatus`
+  first.
 
 ### Epic MCP setup
 
