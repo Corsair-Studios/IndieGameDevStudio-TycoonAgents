@@ -5,16 +5,13 @@
 
 Verse is scarce in LLM training data. Models pattern-match to C#, Python,
 TypeScript, and Blueprint, then hallucinate APIs, keywords, and syntax that do
-not exist in Verse. Real UEFN forum reports describe Copilot as "more harmful
-than helpful when programming verse" with "no idea about any of the UEFN
-libraries and functions."
+not exist in Verse.
 
 **Prime directive: verify every API against the digest files before writing
-it. Never write an API from memory.**
+it, never from memory.**
 
-**That directive covers API existence, not language semantics — the two
-need different sources, and confusing them is what shipped a wrong rule in
-this file (see the 4.2.0 entry in [docs/uefn/verse-common-errors-changelog.md](../../../docs/uefn/verse-common-errors-changelog.md)).**
+**That directive covers API existence, not language semantics. The two need
+different sources; confusing them shipped a wrong rule in this file (see the 4.2.0 entry in [docs/uefn/verse-common-errors-changelog.md](../../../docs/uefn/verse-common-errors-changelog.md)).**
 
 - **API existence and signatures → the digest files.** Grepping
   `Verse.digest.verse` / `Fortnite.digest.verse` / `UnrealEngine.digest.verse`
@@ -29,19 +26,18 @@ this file (see the 4.2.0 entry in [docs/uefn/verse-common-errors-changelog.md](.
   context, or parameter-passing conventions. Only the Book of Verse (or
   Epic's prose documentation) answers those questions.
 
-Do not substitute one for the other. A digest confirms a symbol is real; it
-cannot tell you how to use it correctly.
+Do not substitute one for the other: a digest confirms a symbol is real, not
+how to use it correctly.
 
 ## A failed compile is not benign — treat correctness as high-stakes
 
 **Observed in one UEFN project:** a failed Verse compile can trigger an
-engine rollback path that infinitely recurses and **crashes the editor**
-(stack overflow in `SemanticAnalyzer.cpp:9320`). The creator hit this crash
-loop twice in one session. That means "just try it and see if it compiles"
-is not a cheap iteration strategy here — each non-compiling file can cost a
-full editor restart, not just a red error in the output log. Verify imports,
-module paths, and parameter conventions *before* triggering a build, not
-after.
+infinitely recursing rollback path that **crashes the editor**
+(stack overflow in `SemanticAnalyzer.cpp:9320`). The creator hit this
+twice in one session. So "just try it and see if it compiles"
+is not a cheap strategy: each non-compiling file can cost a full editor
+restart. Verify imports, module paths, and parameter conventions *before*
+building.
 
 ## How this file is sourced
 
@@ -49,9 +45,8 @@ Every claim below is reconciled against Epic's official documentation
 (dev.epicgames.com/documentation/en-us/fortnite/) and the community-maintained
 **Book of Verse** (verselang.github.io/book) — Epic's own Verse topic pages
 now explicitly point readers to the Book of Verse as a deeper reference.
-Epic describes it as tracking "the head of the main development branch,"
-with the caveat that some of its content may predate an official Epic
-release. Anything neither source could confirm is listed under
+Epic describes it as tracking "the head of the main development branch";
+some content may predate an official Epic release. Anything neither source could confirm is listed under
 [Uncertain](#uncertain--verify-before-relying-on) rather than stated as fact.
 **The project's digest files override this file in every case** — see
 [Digest files = ground truth](#digest-files--ground-truth) below.
@@ -65,17 +60,16 @@ must be explicitly marked using this file's existing
 convention — do not invent a second "maybe true" mechanism.
 
 Why this is non-negotiable: an uncited rule is indistinguishable from a
-plausible-sounding guess, and this file has already shipped four wrong rules
-that looked plausible — three sourced from community write-ups that turned
-out to disagree with Epic's docs, and one (the original rule 22, retracted in
-4.2.0) sourced from a first-hand incident report and never checked against
-the Book of Verse at all. Community consensus and a real compile error are
-both evidence, not proof. Before adding or editing a rule: find the relevant
-Book of Verse chapter or Epic doc page, confirm the claim against it, and
-cite it inline the way the existing rules do (e.g. "Book of Verse §07 Control
-Flow", "dev.epicgames.com/.../editable-properties-in-verse"). If you cannot
-find confirming text, say so and mark the rule unverified/observed-only —
-never state it as settled fact on the strength of an incident report alone.
+plausible guess, and this file has already shipped four wrong rules — three
+sourced from community write-ups that disagreed with Epic's docs, and one (the
+original rule 22, retracted in 4.2.0) sourced from a first-hand incident report
+and never checked against the Book of Verse. Community consensus and a real
+compile error are evidence, not proof. Before adding or editing a rule, confirm
+the claim against the relevant Book of Verse chapter or Epic doc page and cite
+it inline the way the existing rules do (e.g. "Book of Verse §07 Control Flow",
+"dev.epicgames.com/.../editable-properties-in-verse"). If you cannot find
+confirming text, mark the rule unverified/observed-only — never state it as
+settled fact on the strength of an incident report alone.
 
 ## TOP 5 MOST FREQUENT ERRORS — CHECK THESE FIRST
 
@@ -269,9 +263,8 @@ case (Value):
 
 ## Call style: square brackets vs parentheses
 
-This is one of the most common LLM mistakes in Verse: mixing up brackets and
-parentheses changes the call's failure semantics, and the compiler treats it
-as a hard error, not a style choice.
+A common LLM mistake: mixing up brackets and parentheses changes the call's
+failure semantics, and the compiler treats it as a hard error.
 
 - `Function[...]` — brackets. Used for calls that CAN FAIL (`<decides>`
   effect) — must appear in a failure context (see the compile-error rules
@@ -293,13 +286,12 @@ as a hard error, not a style choice.
 
 **The general `[]`-failable / `()`-always-succeeds RULE is confirmed, and
 `Array[Index]` and `Mod[X, Y]` are individually confirmed against Epic's
-docs. The other individual per-function entries above (`Floor`, `Ceil`,
-`Round`, `Abs`, `Map[Key]`, `MakeUnitVector[]`, `GetPlayer[]`) are
-community-reported and were not independently verified this pass — check
-each against the digest before relying on it.**
+docs. The other per-function entries above (`Floor`, `Ceil`, `Round`, `Abs`,
+`Map[Key]`, `MakeUnitVector[]`, `GetPlayer[]`) are community-reported and not
+independently verified — check each against the digest before relying on it.**
 
-When in doubt, check the digest signature for `<decides>` — that decides the
-brackets, not convention.
+When in doubt, check the digest signature for `<decides>`; it decides the
+brackets.
 
 **Real compiler error strings for a bracket/parenthesis mismatch:**
 
@@ -339,9 +331,9 @@ else:
 
 ## Failable conversions vs optional returns
 
-**This is a common source of errors. These two patterns look similar but
-require DIFFERENT handling — this is the definitive version of the rule; if
-anything elsewhere in this file seems to disagree, this section wins.**
+**These two patterns look similar but require DIFFERENT handling. This is the
+definitive version of the rule; if anything elsewhere in this file seems to
+disagree, this section wins.**
 
 ### Failable conversions must stay inside `if`
 
@@ -460,7 +452,7 @@ set Score += 1
 
 Any function that calls `Sleep()`, `Await()`, or another `<suspends>`
 function must itself be marked `<suspends>`. Omitting it is a hard compile
-**error**, not a warning. `<decides>` and `<suspends>` cannot be combined on
+**error**. `<decides>` and `<suspends>` cannot be combined on
 the same function.
 
 ```verse
@@ -475,8 +467,8 @@ DoDelayedThing()<suspends> : void =
     Print("done")
 ```
 
-If a `<suspends>` operation needs to run from a non-suspending context, break
-it into a separate function and fire it with `spawn`:
+To run a `<suspends>` operation from a non-suspending context, put it in a
+separate function and fire it with `spawn`:
 
 ```verse
 spawn{HandleComplexOperationAsync(Agent, Data)}
@@ -490,7 +482,7 @@ HandleComplexOperationAsync(Agent : agent, Data : type)<suspends>:void=
 Failable expressions — array/map indexing (`Arr[I]`, `Map[Key]`),
 comparisons, `<decides>` calls — must appear inside `if`, a `for`
 filter/iteration clause, `not`, or the left side of `or`. Forgetting this
-produces the single most common Verse error:
+produces the most common Verse error:
 
 > **"This expression can fail so it must appear in a failure context."**
 
@@ -513,10 +505,9 @@ if (Value := Arr[Index]):
 - `<varies>` — result may differ between calls even with the same inputs.
 - No specifier at all — defaults to `no_rollback`: not transaction-safe, not
   guaranteed to fail cleanly. See the [no_rollback effect errors](#no_rollback-effect-errors)
-  section — this default is the root cause of two of the most common errors.
+  section; this default causes two of the most common errors.
 
-Pick the weakest specifier that's still true; the compiler enforces it at
-every call site.
+Pick the weakest specifier that's still true.
 
 ### 5. Options, not null
 
@@ -537,11 +528,10 @@ constructor:
 MyDevice : ?creative_prop = false
 ```
 
-**`option{}` with no argument is commonly reported as invalid** — treat
-`false` as the reliable way to spell "empty optional" regardless (that part
-IS confirmed). Whether `option{}` with zero arguments specifically fails to
-compile was not independently confirmed against Epic's docs or the Book of
-Verse this pass — see [Uncertain](#uncertain--verify-before-relying-on).
+**`option{}` with no argument is commonly reported as invalid.** Treat
+`false` as the reliable way to spell "empty optional" (confirmed). Whether
+`option{}` with zero arguments fails to compile was not confirmed against
+Epic's docs or the Book of Verse — see [Uncertain](#uncertain--verify-before-relying-on).
 
 ```verse
 # UNVERIFIED — option{} with no argument is commonly reported to fail:
@@ -556,7 +546,7 @@ Device types can't be constructed with empty braces either — `creative_prop{}`
 is invalid; a device reference is either populated by the editor/engine or is
 the empty optional `false`.
 
-**Optional types can't have methods called on them directly — unwrap first:**
+**Optionals can't have methods called on them directly — unwrap first:**
 
 ```verse
 # WRONG — Play() called directly on an optional
@@ -568,8 +558,8 @@ if (Device := OptionalDevice?):
 ```
 
 See [Failable conversions vs optional returns](#failable-conversions-vs-optional-returns)
-above for the full rule on when a value can be extracted before unwrapping
-versus when it must stay inside the `if`.
+above for when a value can be extracted before unwrapping versus when it must
+stay inside the `if`.
 
 ### 6. Arrays / maps — indexing is FAILABLE
 
@@ -617,15 +607,13 @@ Result : int = Counter - (DivisionResult * ArrayLength)   # FAILS — the error 
 Index := Mod[Value, 10] or 0
 ```
 
-**Why `Mod` uses brackets:** `Mod` is failable — modulo by zero would fail —
-so it must be called with `[]` and used in a failure context (see the
-bracket rule above), never plain `()`. (`%` does not exist; `Mod` is the
-official replacement — dev.epicgames.com/documentation/en-us/fortnite/
-verse-api/versedotorg/verse/mod.) The literal `<decides>` specifier text
-shown in some community write-ups of `Mod`'s declaration was not
-independently confirmed against Epic's API page this pass — the behavior
-(failable, bracket call) is confirmed regardless of the exact specifier
-spelling.
+**Why `Mod` uses brackets:** `Mod` is failable (modulo by zero fails), so it
+must be called with `[]` in a failure context (see the bracket rule above),
+never plain `()`. (`%` does not exist; `Mod` is the official replacement —
+dev.epicgames.com/documentation/en-us/fortnite/verse-api/versedotorg/verse/mod.)
+The literal `<decides>` specifier text in some community write-ups of `Mod`'s
+declaration was not confirmed against Epic's API page; the behavior (failable,
+bracket call) is confirmed regardless.
 
 ```verse
 # Ring-buffer pattern
@@ -648,9 +636,9 @@ else:
 - `branch:` — run concurrently without waiting. Takes a **colon** block.
 
 (Book of Verse §14 Concurrency.) `spawn` is the odd one out: it takes a
-brace block, not a colon-indented block. The other four concurrency forms —
-`sync`, `race`, `rush`, `branch` — DO use colon-indented blocks, like `if`
-and `for`. Don't over-generalize the `spawn` brace rule onto them.
+brace block. The other four forms — `sync`, `race`, `rush`, `branch` — DO use
+colon-indented blocks, like `if` and `for`. Don't over-generalize the `spawn`
+brace rule onto them.
 
 ```verse
 # WRONG — spawn does not take a colon block:
@@ -667,8 +655,7 @@ sync:
 ```
 
 **Multiple spawn calls** each get their own `spawn{}` block on a separate
-line — not a `spawn:` block per call, and not multiple calls crammed into one
-`spawn{}`:
+line, not a `spawn:` block per call or several calls in one `spawn{}`:
 
 ```verse
 # WRONG
@@ -682,8 +669,8 @@ spawn{Function1()}
 spawn{Function2()}
 ```
 
-A `no_rollback`-effect call is not allowed directly in some contexts — wrap
-it in `spawn{}` instead of calling it inline:
+A `no_rollback`-effect call is not allowed directly in some contexts; wrap it
+in `spawn{}` instead:
 
 ```verse
 spawn{MyDevice.Activate()}
@@ -712,12 +699,10 @@ An index variable is required even when unused — see
 
 Not supported on abstract or non-concrete classes. Arrays of `@editable`
 device references can silently reset to `None` (e.g. after a class
-signature change) — don't assume a populated array stays populated; guard
-with a failure context before using entries.
+signature change) — guard with a failure context before using entries.
 
 `@editable` only exposes simple types cleanly — model related per-entry data
-as **parallel arrays** rather than an array of structs/tuples. It also cannot
-take an array of a complex struct type:
+as **parallel arrays**, not an array of structs/tuples, which it cannot take:
 
 ```verse
 # WRONG — @editable can't expose an array of a complex struct:
