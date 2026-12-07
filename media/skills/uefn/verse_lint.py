@@ -132,6 +132,18 @@ USAGE
 Exits non-zero iff any finding was reported. Human-readable output is
 `path:line: message`, one finding per line.
 
+UEFN 44.00 ADVISORIES: pure symbol matches (deprecated/removed/experimental
+APIs and imports; tables near the top of the code) reported as
+`path:line: [advisory:<category>] message` with `severity` "advisory". They
+do NOT change the exit code (a clean file with advisories still exits 0);
+`--strict-advisories` makes them count as findings (exit 1) and
+`--no-advisories` suppresses them. Known gaps: matching is by whole
+identifier on one physical line, so a name shadowed by an unrelated project
+symbol that is not defined at line start can be reported. `<# ... #>`
+block comments are blanked before every check (advisories and both error
+checks); the perception
+component names are not checked because they are not documented here.
+
 Also importable: `lint_verse_source(text, path)` returns a list of finding
 dicts (`path`, `line`, `column`, `target`, `key`, `message`, `category`) so
 callers (including tests) can exercise the real detection logic directly
@@ -225,6 +237,139 @@ _COMPARISON_RE = re.compile(
 )
 
 
+# ---------------------------------------------------------------------------
+# UEFN advisory symbol tables. A future UEFN version is a data edit here.
+# Advisories are pattern matches on masked code (strings and `#` comments
+# excluded); they never change the exit code unless --strict-advisories.
+# ---------------------------------------------------------------------------
+ADVISORY_SEVERITY = "advisory"
+ERROR_SEVERITY = "error"
+
+# using { <path> } -> (category, message)
+_ADVISORY_IMPORTS = {
+    "/UnrealEngine.com/Temporary/SpatialMath": (
+        "deprecated-spatialmath-import",
+        "`/UnrealEngine.com/Temporary/SpatialMath` is deprecated in UEFN "
+        "44.00 and warns per use from 45.00; migrate the whole call chain to "
+        "`/Verse.org/SpatialMath` (X/Y/Z become Forward/Left/Up; negate Left "
+        "for positions and directions, not scales).",
+    ),
+    "/Fortnite.com/LootPools": (
+        "experimental-feature",
+        "`/Fortnite.com/LootPools` is experimental in UEFN 44.00; an island "
+        "using it cannot be published.",
+    ),
+    "/Verse.org/Input/InputPriorities": (
+        "experimental-feature",
+        "`/Verse.org/Input/InputPriorities` is experimental in UEFN 44.00; "
+        "an island using it cannot be published.",
+    ),
+}
+
+# identifier -> replacement text
+_DEPRECATED_IDENTIFIERS = {
+    "GetTags": "the `has_tags` interface",
+    "tag_view": "the `has_tags` interface",
+    "tag_search_criteria": "`FindCreativeObjectsWithTag`",
+    "navigatable": "`npc_actions_component`",
+    "focus_interface": "`npc_actions_component`",
+    "fort_leashable": "`guard_actions_component`",
+    "movement_types": "`movement_type`",
+    "self_ability_target_query": "`fort_self_ability_target_query`",
+}
+
+# identifier -> replacement text, or None when none is confirmed
+_STACKABLE_CAMERA = (
+    "the stackable camera modifiers added to `PreCameraModifiers`, "
+    "`PostCameraModifiers` or `PresentationCameraModifiers`"
+)
+_REMOVED_IDENTIFIERS = {
+    "fort_fixed_angle_camera_modifier": _STACKABLE_CAMERA,
+    "fort_orbit_camera_modifier": _STACKABLE_CAMERA,
+    "fort_fixed_point_camera_modifier": _STACKABLE_CAMERA,
+    "has_camera_modifier": _STACKABLE_CAMERA + " (AddModifier takes no position)",
+    "FirstPosition": _STACKABLE_CAMERA + " (AddModifier takes no position)",
+    "LastPosition": None,
+    "FieldOfViewDegrees": "`FieldOfView` (radians)",
+    "FarClippingPlaneDistance": None,
+}
+
+# Experimental in 44.00: an island using these cannot be published.
+_EXPERIMENTAL_IDENTIFIERS = (
+    "FindPath",
+    "navigation_path",
+    "fort_field_of_view_camera_modifier",
+)
+
+_USING_RE = re.compile(r"\busing\s*\{\s*(/[^{}\s]+)\s*\}")
+_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_USING_LINE_RE = re.compile(r"^\s*using\b")
+
+
+def _is_definition_of(masked: str, name: str) -> bool:
+    """True if `masked` is the project's own definition of `name`:
+    `name<specs> :=` or `name<specs>(...)<specs>:type` at the line start."""
+    escaped = re.escape(name)
+    if re.match(rf"\s*{escaped}\s*(<[^<>]*>\s*)*:=", masked):
+        return True
+    return bool(re.match(rf"\s*{escaped}\s*(<[^<>]*>\s*)*\(.*\)\s*(<[^<>]*>\s*)*:", masked))
+
+
+def _advisory_findings(masked: str, line_no: int, path: str) -> list:
+    found = []
+
+    def add(column, target, category, text):
+        found.append(
+            {
+                "path": path,
+                "line": line_no,
+                "column": column,
+                "target": target,
+                "key": None,
+                "category": category,
+                "severity": ADVISORY_SEVERITY,
+                "message": f"[advisory:{category}] {text}",
+            }
+        )
+
+    for match in _USING_RE.finditer(masked):
+        entry = _ADVISORY_IMPORTS.get(match.group(1))
+        if entry:
+            add(match.start() + 1, match.group(1), entry[0], entry[1])
+
+    if _USING_LINE_RE.match(masked):
+        return found
+
+    for match in _IDENT_RE.finditer(masked):
+        name = match.group(0)
+        start = match.start()
+        if start > 0 and masked[start - 1].isdigit():
+            continue
+        if name in _DEPRECATED_IDENTIFIERS:
+            if _is_definition_of(masked, name):
+                continue
+            add(
+                start + 1, name, "deprecated-api",
+                f"`{name}` is deprecated in UEFN 44.00; use "
+                f"{_DEPRECATED_IDENTIFIERS[name]}.",
+            )
+        elif name in _REMOVED_IDENTIFIERS:
+            if _is_definition_of(masked, name):
+                continue
+            replacement = _REMOVED_IDENTIFIERS[name]
+            tail = f" Use {replacement}." if replacement else " No replacement is confirmed."
+            add(start + 1, name, "removed-api", f"`{name}` was removed in UEFN 44.00.{tail}")
+        elif name in _EXPERIMENTAL_IDENTIFIERS:
+            if _is_definition_of(masked, name):
+                continue
+            add(
+                start + 1, name, "experimental-feature",
+                f"`{name}` is experimental in UEFN 44.00; an island using it "
+                "cannot be published.",
+            )
+    return found
+
+
 def _mask_strings_and_strip_comment(line: str) -> str:
     """Return `line` with string-literal interiors replaced by 'x' and any
     `#` comment (that is NOT inside a string) truncated. Preserves column
@@ -256,6 +401,52 @@ def _mask_strings_and_strip_comment(line: str) -> str:
             else:
                 out.append(ch)
     return "".join(out)
+
+
+def _blank_block_comments(text: str) -> list:
+    """Split `text` into lines with every `<# ... #>` block comment replaced
+    by spaces (inline or multi-line; an unterminated block runs to end of
+    file). `<#` inside a string literal or after a `#` line comment is not a
+    comment start. Line count and columns outside the comments are kept."""
+    out = []
+    in_block = False
+    for line in text.splitlines():
+        chars = []
+        in_string = False
+        escape = False
+        i = 0
+        while i < len(line):
+            ch = line[i]
+            if in_block:
+                if line.startswith("#>", i):
+                    chars.append("  ")
+                    in_block = False
+                    i += 2
+                else:
+                    chars.append(" ")
+                    i += 1
+                continue
+            if in_string:
+                if escape:
+                    escape = False
+                elif ch == "\\":
+                    escape = True
+                elif ch == '"':
+                    in_string = False
+            elif ch == '"':
+                in_string = True
+            elif line.startswith("<#", i):
+                in_block = True
+                chars.append("  ")
+                i += 2
+                continue
+            elif ch == "#":
+                chars.append(line[i:])
+                break
+            chars.append(ch)
+            i += 1
+        out.append("".join(chars))
+    return out
 
 
 def _indent_of(line: str) -> int:
@@ -344,21 +535,22 @@ def _has_top_level_comparison(rhs: str) -> bool:
     return False
 
 
-def lint_verse_source(text: str, path: str = "<string>") -> list:
+def lint_verse_source(text: str, path: str = "<string>", include_advisories: bool = True) -> list:
     """Scan Verse source `text` for the two finding categories (see the
     module docstring): unguarded map/array writes and unguarded `:=`-bound
-    comparisons.
+    comparisons, plus UEFN advisories unless `include_advisories` is False.
 
     Returns a list of finding dicts: {path, line, column, target, key,
-    message, category}. Pure function, no filesystem access -- `path` is
-    only used to label findings.
+    message, category, severity}. `severity` is "error" for the two
+    categories above and "advisory" for the UEFN advisory categories. Pure
+    function, no filesystem access -- `path` is only used to label findings.
     """
     findings = []
     # Each stack frame: {"indent": int, "permits": bool}. A write is
     # unguarded iff NO frame currently on the stack permits `decides`.
     stack = []
 
-    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+    for line_no, raw_line in enumerate(_blank_block_comments(text), start=1):
         masked = _mask_strings_and_strip_comment(raw_line)
         stripped = masked.strip()
         if not stripped:
@@ -387,6 +579,7 @@ def lint_verse_source(text: str, path: str = "<string>") -> list:
                     "target": target,
                     "key": key,
                     "category": "unguarded-map-write",
+                    "severity": ERROR_SEVERITY,
                     "message": (
                         "[unguarded-map-write] "
                         f"unguarded write `set {target}[{key}] = ...` -- this "
@@ -416,6 +609,7 @@ def lint_verse_source(text: str, path: str = "<string>") -> list:
                     "target": name,
                     "key": None,
                     "category": "unguarded-comparison-walrus",
+                    "severity": ERROR_SEVERITY,
                     "message": (
                         "[unguarded-comparison-walrus] "
                         f"unguarded binding `{name} := ...` -- the "
@@ -429,6 +623,10 @@ def lint_verse_source(text: str, path: str = "<string>") -> list:
                     ),
                 }
             )
+
+        # --- 1c. UEFN advisories (pattern matches; never failure-context) ---
+        if include_advisories:
+            findings.extend(_advisory_findings(masked, line_no, path))
 
         # --- 2. Does this line OPEN a new indented scope for later lines?
         if stripped.endswith(":"):
@@ -504,7 +702,7 @@ def _iter_verse_files(root: str):
                 yield os.path.join(dirpath, name)
 
 
-def lint_path(root: str):
+def lint_path(root: str, include_advisories: bool = True):
     """Lint a single file or every .verse file under a directory.
 
     Returns (findings, scanned_count, skipped) where:
@@ -529,7 +727,7 @@ def lint_path(root: str):
         except (OSError, UnicodeDecodeError) as exc:
             skipped.append({"path": file_path, "reason": str(exc)})
             continue
-        findings.extend(lint_verse_source(text, file_path))
+        findings.extend(lint_verse_source(text, file_path, include_advisories))
         scanned += 1
     findings.sort(key=lambda f: (f["path"], f["line"]))
     return findings, scanned, skipped
@@ -537,8 +735,11 @@ def lint_path(root: str):
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    strict_advisories = "--strict-advisories" in argv
+    no_advisories = "--no-advisories" in argv
+    argv = [a for a in argv if a not in ("--strict-advisories", "--no-advisories")]
     if not argv:
-        print("usage: verse_lint.py <file-or-directory> [<file-or-directory> ...]", file=sys.stderr)
+        print("usage: verse_lint.py [--strict-advisories | --no-advisories] <file-or-directory> [<file-or-directory> ...]", file=sys.stderr)
         print(
             "exit codes: 0=clean  1=findings exist  2=bad usage / path not "
             "found  3=INCOMPLETE SCAN (a file could not be read, or nothing "
@@ -556,7 +757,7 @@ def main(argv=None) -> int:
         if not os.path.exists(target):
             print(f"verse_lint: path not found: {target}", file=sys.stderr)
             return EXIT_USAGE_ERROR
-        findings, scanned, skipped = lint_path(target)
+        findings, scanned, skipped = lint_path(target, not no_advisories)
         all_findings.extend(findings)
         total_scanned += scanned
         all_skipped.extend(skipped)
@@ -566,10 +767,21 @@ def main(argv=None) -> int:
     for finding in all_findings:
         print(f"{finding['path']}:{finding['line']}: {finding['message']}")
 
-    if all_findings:
-        print(f"\nverse_lint: {len(all_findings)} finding(s).")
+    errors = [f for f in all_findings if f["severity"] == ERROR_SEVERITY]
+    advisories = [f for f in all_findings if f["severity"] == ADVISORY_SEVERITY]
+    counted = all_findings if strict_advisories else errors
+
+    if counted:
+        print(f"\nverse_lint: {len(counted)} finding(s).")
     else:
         print("verse_lint: 0 findings.")
+    if advisories:
+        suffix = (
+            " (counted as findings: --strict-advisories)"
+            if strict_advisories
+            else " (not counted as findings; --strict-advisories makes them fail)"
+        )
+        print(f"verse_lint: {len(advisories)} advisory finding(s){suffix}.")
 
     print(f"verse_lint: scanned {total_scanned} file(s) successfully.")
 
@@ -594,7 +806,7 @@ def main(argv=None) -> int:
         )
         return EXIT_INCOMPLETE_SCAN
 
-    return EXIT_FINDINGS if all_findings else EXIT_OK
+    return EXIT_FINDINGS if counted else EXIT_OK
 
 
 if __name__ == "__main__":

@@ -569,5 +569,391 @@ class IncompleteScanTests(unittest.TestCase):
         self.assertEqual(len(codes), 4)
 
 
+def _advisories(src, path="x.verse", **kwargs):
+    return [
+        f for f in verse_lint.lint_verse_source(src, path, **kwargs)
+        if f["severity"] == "advisory"
+    ]
+
+
+def _run_main(argv):
+    import contextlib
+    import io
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = verse_lint.main(argv)
+    return code, buf.getvalue()
+
+
+class AdvisoryPositiveTests(unittest.TestCase):
+    DEPRECATED = {
+        "GetTags": "has_tags",
+        "tag_view": "has_tags",
+        "tag_search_criteria": "FindCreativeObjectsWithTag",
+        "navigatable": "npc_actions_component",
+        "focus_interface": "npc_actions_component",
+        "fort_leashable": "guard_actions_component",
+        "movement_types": "movement_type",
+        "self_ability_target_query": "fort_self_ability_target_query",
+    }
+    REMOVED = {
+        "fort_fixed_angle_camera_modifier": "PreCameraModifiers",
+        "fort_orbit_camera_modifier": "PreCameraModifiers",
+        "fort_fixed_point_camera_modifier": "PreCameraModifiers",
+        "has_camera_modifier": "PreCameraModifiers",
+        "FirstPosition": "PreCameraModifiers",
+        "LastPosition": "No replacement",
+        "FieldOfViewDegrees": "FieldOfView",
+        "FarClippingPlaneDistance": "No replacement",
+    }
+    EXPERIMENTAL = ("FindPath", "navigation_path", "fort_field_of_view_camera_modifier")
+
+    def _check(self, name, category, replacement):
+        src = _lines("Foo():void=", f"    Use := {name}")
+        found = _advisories(src)
+        self.assertEqual(len(found), 1, name)
+        f = found[0]
+        self.assertEqual(f["category"], category)
+        self.assertEqual(f["line"], 2)
+        self.assertEqual(f["severity"], "advisory")
+        self.assertEqual(f["target"], name)
+        self.assertIn(f"[advisory:{category}]", f["message"])
+        self.assertIn(name, f["message"])
+        if replacement:
+            self.assertIn(replacement, f["message"])
+
+    def test_deprecated_identifiers(self):
+        for name, repl in self.DEPRECATED.items():
+            with self.subTest(name=name):
+                self._check(name, "deprecated-api", repl)
+
+    def test_removed_identifiers(self):
+        for name, repl in self.REMOVED.items():
+            with self.subTest(name=name):
+                self._check(name, "removed-api", repl)
+
+    def test_experimental_identifiers(self):
+        for name in self.EXPERIMENTAL:
+            with self.subTest(name=name):
+                self._check(name, "experimental-feature", None)
+
+    def test_deprecated_spatialmath_import_and_whitespace_variants(self):
+        variants = [
+            "using { /UnrealEngine.com/Temporary/SpatialMath }",
+            "using{/UnrealEngine.com/Temporary/SpatialMath}",
+            "using   {   /UnrealEngine.com/Temporary/SpatialMath   }",
+            "    using { /UnrealEngine.com/Temporary/SpatialMath }",
+        ]
+        for variant in variants:
+            with self.subTest(variant=variant):
+                found = _advisories(_lines("using { /Verse.org/Verse }", variant))
+                self.assertEqual(len(found), 1)
+                self.assertEqual(found[0]["category"], "deprecated-spatialmath-import")
+                self.assertEqual(found[0]["line"], 2)
+                self.assertIn("/Verse.org/SpatialMath", found[0]["message"])
+
+    def test_experimental_imports(self):
+        for mod in ("/Fortnite.com/LootPools", "/Verse.org/Input/InputPriorities"):
+            with self.subTest(mod=mod):
+                found = _advisories("using { %s }" % mod)
+                self.assertEqual(len(found), 1)
+                self.assertEqual(found[0]["category"], "experimental-feature")
+                self.assertEqual(found[0]["line"], 1)
+                self.assertIn(mod, found[0]["message"])
+
+
+class AdvisoryNegativeTests(unittest.TestCase):
+    ALL_NAMES = (
+        list(AdvisoryPositiveTests.DEPRECATED)
+        + list(AdvisoryPositiveTests.REMOVED)
+        + list(AdvisoryPositiveTests.EXPERIMENTAL)
+    )
+
+    def test_symbols_in_string_literal_are_silent(self):
+        for name in self.ALL_NAMES:
+            with self.subTest(name=name):
+                self.assertEqual(_advisories(f'    Print("{name} is old")'), [])
+
+    def test_symbols_after_hash_comment_are_silent(self):
+        for name in self.ALL_NAMES:
+            with self.subTest(name=name):
+                self.assertEqual(_advisories(f"    Foo() # uses {name}"), [])
+                self.assertEqual(_advisories(f"# {name}"), [])
+
+    def test_import_in_string_or_comment_is_silent(self):
+        self.assertEqual(
+            _advisories('X := "using { /UnrealEngine.com/Temporary/SpatialMath }"'), []
+        )
+        self.assertEqual(
+            _advisories("# using { /UnrealEngine.com/Temporary/SpatialMath }"), []
+        )
+
+    def test_whole_identifier_matching(self):
+        for text in (
+            "    X := movement_type",
+            "    X := fort_self_ability_target_query",
+            "    X := MyGetTagsHelper()",
+            "    X := tag_viewer",
+            "    X := GetTagsFor()",
+            "    X := FindPaths",
+            "    X := my_navigation_path",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(_advisories(text), [])
+
+    def test_own_definition_line_is_skipped(self):
+        for text in (
+            "GetTags<public>(Obj:agent):[]tag=",
+            "GetTags(Obj:agent):[]tag=",
+            "tag_view<public> := class:",
+            "FindPath<public>(A:vector3):void=",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(_advisories(text), [])
+
+    def test_use_of_name_on_non_definition_line_is_still_flagged(self):
+        self.assertEqual(len(_advisories("    X := GetTags(Obj)")), 1)
+
+    def test_current_spatialmath_import_is_silent(self):
+        self.assertEqual(_advisories("using { /Verse.org/SpatialMath }"), [])
+
+    def test_unrelated_import_is_silent(self):
+        self.assertEqual(_advisories("using { /Fortnite.com/Devices }"), [])
+
+
+class AdvisoryEdgeCaseTests(unittest.TestCase):
+    def test_crlf_input(self):
+        src = "using { /UnrealEngine.com/Temporary/SpatialMath }\r\nFoo():void=\r\n    X := GetTags\r\n"
+        found = _advisories(src)
+        self.assertEqual([f["line"] for f in found], [1, 3])
+        self.assertEqual(
+            [f["category"] for f in found],
+            ["deprecated-spatialmath-import", "deprecated-api"],
+        )
+
+    def test_symbol_at_eof_without_newline(self):
+        found = _advisories("Foo():void=\n    X := FindPath")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["line"], 2)
+
+    def test_two_symbols_on_one_line(self):
+        found = _advisories("    X := GetTags(tag_view)")
+        self.assertEqual(sorted(f["target"] for f in found), ["GetTags", "tag_view"])
+        self.assertTrue(all(f["line"] == 1 for f in found))
+        self.assertNotEqual(found[0]["column"], found[1]["column"])
+
+    def test_same_symbol_twice_on_one_line_reports_twice(self):
+        self.assertEqual(len(_advisories("    X := FindPath + FindPath")), 2)
+
+    def test_column_is_one_based(self):
+        found = _advisories("    X := FindPath")
+        self.assertEqual(found[0]["column"], 10)
+
+    def test_symbol_after_closed_string_on_same_line_is_flagged(self):
+        found = _advisories('    Print("hi"); X := FindPath')
+        self.assertEqual(len(found), 1)
+
+    def test_include_advisories_false_suppresses(self):
+        src = "using { /UnrealEngine.com/Temporary/SpatialMath }\n    X := GetTags"
+        self.assertEqual(verse_lint.lint_verse_source(src, "x.verse", include_advisories=False), [])
+        self.assertEqual(len(verse_lint.lint_verse_source(src, "x.verse")), 2)
+
+    def test_advisory_does_not_disturb_scope_tracking(self):
+        src = _lines(
+            "Foo<public>():void=",
+            "    X := GetTags",
+            "    set Bad[Key] = 1",
+        )
+        all_f = verse_lint.lint_verse_source(src, "x.verse")
+        errors = [f for f in all_f if f["severity"] == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0]["line"], 3)
+
+
+class BlockCommentTests(unittest.TestCase):
+    def test_inline_block_hides_symbol(self):
+        self.assertEqual(_advisories("    X := 1 <# GetTags #> + 2"), [])
+
+    def test_multiline_block_hides_first_middle_last_lines(self):
+        src = _lines(
+            "Foo():void=",
+            "    <# GetTags",
+            "       tag_view",
+            "       FindPath #>",
+            "    Y := 1",
+        )
+        self.assertEqual(_advisories(src), [])
+
+    def test_symbol_after_closed_block_same_line_flagged_with_column(self):
+        src = _lines("Foo():void=", "    <# GetTags #> X := FindPath")
+        found = _advisories(src)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["target"], "FindPath")
+        self.assertEqual(found[0]["line"], 2)
+        self.assertEqual(found[0]["column"], len("    <# GetTags #> X := ") + 1)
+
+    def test_unterminated_block_runs_to_eof(self):
+        src = _lines("Foo():void=", "    <# note", "    X := GetTags", "    Y := FindPath")
+        self.assertEqual(_advisories(src), [])
+
+    def test_block_start_inside_string_is_not_a_comment(self):
+        src = _lines('    S := "<# not a comment"', "    X := GetTags")
+        found = _advisories(src)
+        self.assertEqual([f["line"] for f in found], [2])
+
+    def test_hash_line_comment_with_block_open_does_not_open_block(self):
+        src = _lines("    Foo() # see <# here", "    X := GetTags")
+        found = _advisories(src)
+        self.assertEqual([f["line"] for f in found], [2])
+
+    def test_line_numbers_after_multiline_block(self):
+        src = _lines("<#", "a", "b", "#>", "    X := GetTags")
+        self.assertEqual([f["line"] for f in _advisories(src)], [5])
+
+    def test_adjacent_blocks_hide_between_and_flag_after(self):
+        src = "    <# a #> X := 1 <# GetTags #> Y := FindPath"
+        found = _advisories(src)
+        self.assertEqual([f["target"] for f in found], ["FindPath"])
+
+    def test_import_inside_block_is_silent(self):
+        src = _lines("<#", "using { /UnrealEngine.com/Temporary/SpatialMath }", "#>")
+        self.assertEqual(_advisories(src), [])
+
+    def test_unguarded_map_write_suppressed_in_block_and_fires_outside(self):
+        src = _lines(
+            "Foo<public>():void=",
+            "    <#",
+            "    set Hidden[Key] = 1",
+            "    #>",
+            "    set Shown[Key] = 1",
+        )
+        errors = [f for f in verse_lint.lint_verse_source(src, "x.verse") if f["severity"] == "error"]
+        self.assertEqual([(f["target"], f["line"]) for f in errors], [("Shown", 5)])
+
+
+class SeverityRegressionTests(unittest.TestCase):
+    def test_existing_categories_keep_keys_and_error_severity(self):
+        src = _lines(
+            "Foo<public>():void=",
+            "    set Bad[Key] = 1",
+            "    Flag := A > B",
+        )
+        findings = verse_lint.lint_verse_source(src, "x.verse")
+        cats = {f["category"]: f for f in findings}
+        self.assertEqual(set(cats), {"unguarded-map-write", "unguarded-comparison-walrus"})
+        for f in findings:
+            self.assertEqual(f["severity"], "error")
+            for key in ("path", "line", "column", "target", "key", "message", "category"):
+                self.assertIn(key, f)
+
+    def test_file_without_advisories_has_only_old_findings(self):
+        src = "Foo<public>():void=\n    set Bad[Key] = 1\n"
+        with_adv = verse_lint.lint_verse_source(src, "x.verse")
+        without = verse_lint.lint_verse_source(src, "x.verse", include_advisories=False)
+        self.assertEqual(with_adv, without)
+        self.assertEqual(len(with_adv), 1)
+
+    def test_advisory_findings_have_all_dict_keys(self):
+        f = _advisories("    X := GetTags")[0]
+        for key in ("path", "line", "column", "target", "key", "message", "category", "severity"):
+            self.assertIn(key, f)
+        self.assertIsNone(f["key"])
+
+
+class AdvisoryCliTests(unittest.TestCase):
+    ADVISORY_SRC = "using { /Verse.org/Verse }\nFoo():void=\n    X := GetTags\n"
+    ERROR_AND_ADVISORY_SRC = (
+        "Foo<public>():void=\n    X := GetTags\n    set Bad[Key] = 1\n"
+    )
+
+    def _write(self, tmp, text, name="a.verse"):
+        path = os.path.join(tmp, name)
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        return path
+
+    def test_advisory_only_exits_zero_with_formatted_line_and_summary(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, self.ADVISORY_SRC)
+            code, out = _run_main([path])
+        self.assertEqual(code, 0)
+        self.assertIn(f"{path}:3: [advisory:deprecated-api] ", out)
+        self.assertIn("verse_lint: 0 findings.", out)
+        self.assertIn("1 advisory finding(s)", out)
+        self.assertIn("not counted as findings", out)
+
+    def test_strict_advisories_exits_one(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, self.ADVISORY_SRC)
+            code, out = _run_main(["--strict-advisories", path])
+        self.assertEqual(code, 1)
+        self.assertIn("1 finding(s)", out)
+        self.assertIn("counted as findings: --strict-advisories", out)
+
+    def test_strict_flag_position_after_path(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, self.ADVISORY_SRC)
+            code, _ = _run_main([path, "--strict-advisories"])
+        self.assertEqual(code, 1)
+
+    def test_no_advisories_hides_output_and_exits_zero(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, self.ADVISORY_SRC)
+            code, out = _run_main(["--no-advisories", path])
+        self.assertEqual(code, 0)
+        self.assertNotIn("[advisory:", out)
+        self.assertNotIn("advisory finding", out)
+
+    def test_error_finding_exits_one_with_and_without_advisories(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, self.ERROR_AND_ADVISORY_SRC)
+            for argv in ([path], ["--no-advisories", path], ["--strict-advisories", path]):
+                with self.subTest(argv=argv[:-1]):
+                    code, out = _run_main(argv)
+                    self.assertEqual(code, 1)
+                    self.assertIn("[unguarded-map-write]", out)
+            _, out_default = _run_main([path])
+            _, out_none = _run_main(["--no-advisories", path])
+        self.assertIn("[advisory:deprecated-api]", out_default)
+        self.assertNotIn("[advisory:", out_none)
+        self.assertIn("1 finding(s)", out_default)
+
+    def test_clean_file_output_has_no_advisory_lines(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, "Foo<public>():void=\n    if:\n        set Ok[Key] = 1\n")
+            code, out = _run_main([path])
+        self.assertEqual(code, 0)
+        self.assertIn("verse_lint: 0 findings.", out)
+        self.assertNotIn("advisory", out.replace("advisory:", "").split("verse_lint: scanned")[0])
+
+    def test_lint_path_include_advisories_flag(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write(tmp, self.ADVISORY_SRC)
+            on, _, _ = verse_lint.lint_path(tmp)
+            off, _, _ = verse_lint.lint_path(tmp, include_advisories=False)
+        self.assertEqual(len(on), 1)
+        self.assertEqual(off, [])
+
+    def test_subprocess_exit_codes(self):
+        import subprocess
+        import tempfile
+        script = os.path.join(SKILL_DIR, "verse_lint.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, self.ADVISORY_SRC)
+            base = [sys.executable, script]
+            plain = subprocess.run(base + [path], capture_output=True, text=True, timeout=60)
+            strict = subprocess.run(base + ["--strict-advisories", path], capture_output=True, text=True, timeout=60)
+        self.assertEqual(plain.returncode, 0)
+        self.assertEqual(strict.returncode, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

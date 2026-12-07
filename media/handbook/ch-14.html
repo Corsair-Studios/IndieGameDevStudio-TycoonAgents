@@ -101,6 +101,10 @@
   <p>No VS Code-family IDE on this machine at all? You don't need to install one just for the analyzer: download Epic's Verse extension's <code>.vsix</code> directly from the VS Code Marketplace website, extract it (a <code>.vsix</code> is a zip archive), and point <code>VERSE_LSP_PATH</code> at the <code>verse-lsp.exe</code> inside the extracted folder.</p>
 </div>
 <div class="callout note">
+  <p class="callout-label">Verse errors on UEFN 44.00</p>
+  <p>When a Verse check fails, the UEFN pack's Verse error reference, which agents read when other tooling fails, covers UEFN 44.00. That includes Scene Graph entity and prefab names that don't follow Verse identifier rules, a project <code>UI</code> module that needs fully qualified references (error 3588), skeletal mesh references that need the <code>_asset</code> suffix (error 3509), and <code>first</code> used outside a failure context (errors 3512 and 3502).</p>
+</div>
+<div class="callout note">
   <p class="callout-label">Epic's MCP server</p>
   <p>If agents can't reach Epic's official UEFN MCP server, open <strong>Edit &gt; Editor Preferences &gt; Agentic Workflows &gt; Model Context Protocol</strong> in UEFN and press <strong>Start Server</strong> if it isn't running. The default port is 8000; if another service uses it, change <strong>Server Port Number</strong> there and update the URL of the <code>unreal-engine-mcp</code> entry (your project's <code>.mcp.json</code> / MCP settings) to the same port. If the editor stutters or hangs during a call, Epic lists that as a known issue; keep requests small, and for PCG or visual checks (Scene Capture) ask for one narrow step at a time.</p>
 </div>

@@ -83,10 +83,12 @@ test("resyncAgentDisciplineSection picks the variant from the file's own frontma
 
 test("heal moves an unedited superseded description to the current one and leaves an edited one alone", () => {
   for (const id of Object.keys(SUPERSEDED_ROLES)) {
-    const agent = REGULAR_AGENTS.find((a) => a.id === id)!;
-    const current = buildAgentMarkdown(agent, "worker");
+    const agent = REGULAR_AGENTS.find((a) => a.id === id);
+    // Pack agents (verse-expert, uefn-auditor) live in the pack catalog; their role heal is covered by uefnPackRoleHeal.test.ts.
+    if (!agent) continue;
+    const current: string = buildAgentMarkdown(agent, "worker");
     for (const oldRole of SUPERSEDED_ROLES[id]) {
-      const old = current.replace(JSON.stringify(agent.role), JSON.stringify(oldRole));
+      const old: string = current.replace(JSON.stringify(agent.role), JSON.stringify(oldRole));
       assert.notEqual(old, current);
       assert.equal(resyncAgentFrontmatterFields(old, agent), current);
     }

@@ -1341,7 +1341,8 @@ from the Details panel is already in the coordinate system your code expects.
 (https://dev.epicgames.com/documentation/fortnite/43-00-fortnite-ecosystem-updates-and-release-notes).
 Check the digest for the exact current signature of each symbol below.
 
-- `tag_view` is deprecated; use `FindCreativeObjectsWithTag`. Deprecated code
+- `tag_view` is deprecated; use the `has_tags` interface (`tag_search_criteria`
+  is deprecated; use `FindCreativeObjectsWithTag`). Deprecated code
   still compiles but warns.
 - `FieldOfViewDegrees` on `perspective_camera_component` is renamed
   `FieldOfView`, and Scene Graph camera angles are now in radians (Verse
@@ -1352,7 +1353,8 @@ Check the digest for the exact current signature of each symbol below.
 - Built-in entity classes, including the weapon templates, are no longer
   `<final>`. Code that avoided subclassing them can now subclass them.
 - The Progression API is out of Experimental. `/UnrealEngine.com/HealthPipeline`
-  and `/Fortnite.com/FortHealthPipeline` are Experimental modules; Scene Graph
+  and `/Fortnite.com/FortHealthPipeline` were Experimental modules in 43.00
+  (no longer marked Experimental in the 44.00 digest; see rule 27); Scene Graph
   cameras in private versions need `{ /Fortnite.com/SceneGraphCameras }`.
 - Teleporter devices support props; `TeleportPropEvent` fires when a prop
   teleports.
@@ -1380,6 +1382,208 @@ missing symbol is a logic bug.
 
 **Rule:** treat these as real diagnostics to fix, not noise. The component
 warning in particular becomes a hard error in a future release.
+
+### 27. UEFN 44.00 deprecations and removals
+
+**CONFIRMED against the 44.00 digests unless a line says UNVERIFIED.** Release
+notes: https://dev.epicgames.com/documentation/fortnite/44-00-fortnite-ecosystem-updates-and-release-notes
+Grep the digest for the exact signature before using any symbol below.
+
+- **Camera modifiers removed.** `fort_fixed_angle_camera_modifier`,
+  `fort_orbit_camera_modifier` and `fort_fixed_point_camera_modifier` no longer
+  exist in the digest. The digest does not name a one-to-one replacement. The
+  stackable modifiers it does contain are `fort_attach_to_entity_camera_modifier`,
+  `fort_boom_arm_camera_modifier` and `fort_offset_camera_modifier`; whether
+  they cover a given old use is not confirmed, so rebuild the behaviour and
+  re-check it.
+- **`has_camera_modifier` and modifier positions removed.** Neither
+  `has_camera_modifier` nor `FirstPosition` appears in the digest.
+  `modifier_stack` now declares
+  `AddModifier<public>(Modifier:modifier(t))<transacts>:cancelable` with no
+  position argument; modifiers run in the order they were added. Add modifiers
+  to `PreCameraModifiers`, `PostCameraModifiers` or `PresentationCameraModifiers`
+  (see rule 25).
+- **Deprecated tag API.** `GetTags` and `tag_view` and `tag_search_criteria`
+  carry `@deprecated`; the digest messages point to the `has_tags` interface
+  and to `FindCreativeObjectsWithTag` with a `tag` type. Deprecated code still
+  compiles but warns.
+- **Deprecated AI navigation interfaces.** `navigatable`, `focus_interface`,
+  `fort_leashable` and `movement_types` are `@deprecated`. Digest messages:
+  `navigatable` and `focus_interface` -> `npc_actions_component`;
+  `fort_leashable` -> `guard_actions_component`; `movement_types` ->
+  `movement_type`.
+- **`self_ability_target_query` is an alias** carrying
+  `DiscontinuedAtFNVersion := 4400`; use `fort_self_ability_target_query`.
+- **Enums are now open.** `fort_ability_attach_socket` and
+  `fort_target_query_affiliation` are declared `enum<open>`. A `case` over an
+  open enum needs a default branch (`_ =>`), because new values may be added.
+- **Health pipeline no longer Experimental.** In the 44.00 digest the
+  `HealthPipeline` and `FortHealthPipeline` modules carry no `@experimental`
+  attribute (this corrects rule 25's 43.00 statement).
+- **Experimental in 44.00 (do not ship to a published island on the
+  strength of the digest alone):** `FindPath` and `navigation_path`,
+  `MakeEntityHandle`, `fort_field_of_view_camera_modifier`.
+
+**Rule:** a symbol missing from the digest after a 44.00 upgrade was probably
+removed, not renamed. Grep for the old name first, and do not invent a
+replacement; if the digest shows none, say the replacement is not confirmed.
+
+### 28. UEFN 44.00 new diagnostics
+
+**UNVERIFIED against the digest — error numbers and message wording come from
+Epic's 44.00 release notes** (same URL as rule 27); digests carry no error
+codes. Run the analyzer and trust its actual output over this list.
+
+- **Error 3502 — `first` with only a generator.** `first{X : Xs}` can now
+  fail, and is rejected on the right of `set` or as a map-literal key. A bare
+  `First := first{...}` is also rejected (3512, `decides` outside a failure
+  context); use it inside a failure context. Note that 3502 is also reported for a
+  different cause (see the diagnostics table: function not visible from a
+  preceding type); read the message text, not just the number.
+- **Error 3509 — skeletal mesh asset reference missing the `_asset` suffix.**
+  When the project setting "Use Skeletal Meshes as Mesh Components" is on,
+  the asset name gains an `_asset` suffix (for example
+  `SK_MySkeletalMesh_asset`). 3509 is also the type-mismatch code shown in
+  rule 22's example; again, read the message.
+- **Error 3588 — ambiguous `UI` name.** A project module or folder named `UI`
+  collides with `/Fortnite.com/UI`. Reference it fully qualified.
+- **`Ambiguous identifier`.** A file that imports both a type's module and an
+  alias to it now resolves to the target.
+- **Scene Graph names.** Entity and prefab names must follow Verse identifier
+  rules (new names now, mandatory later).
+
+```verse
+# WRONG — generator-only first on the right of set (error 3502):
+set Chosen = first{X : Candidates}
+
+# RIGHT — first is failable; bind it in a failure context, then set:
+if (First := first{X : Candidates}):
+    set Chosen = First
+```
+
+Checked with the 44.00 analyzer (verse-lsp 0.0.61084164): the WRONG form
+reports 3512 and 3502; the RIGHT form is clean.
+
+- **Bit shifts.** `BitShiftLeft[1, 3]` and `BitShiftRight[8, 1]` compile
+  cleanly in a failure context on the 44.00 analyzer (they are `decides`, so
+  parentheses give error 3511, and they return `int`). They are absent from
+  the digests. The `<<` and `>>` operators produced no diagnostic, but the
+  analyzer is also silent on junk syntax, so they are not confirmed.
+
+### 29. UEFN 44.00 Progression: quests are built on `objective`
+
+**CONFIRMED against the 44.00 digests.** The quest API was rebuilt around a
+generic `objective` class in `/Verse.org/Progression`.
+
+- `quest_objective` and `progress_quest_objective` do not appear in the
+  digest. `quest` is now `class<abstract>(objective)`, `basic_quest` implements
+  `has_objective`, and `has_objective` exposes
+  `SetObjective<native_callable><public>(InObjective:objective)<transacts>:void`.
+  The digest also declares `progress_objective` (a subclass of `objective`) in
+  `/UnrealEngine.com/Progression`.
+- Completion goes through `objective.Complete(Reason:complete_objective_reason)`
+  (with `succeed_objective_reason` and `fail_objective_reason`), not a
+  `quest.Complete` of the old shape.
+- `quest_collection.CompleteEvent` now carries `quest_complete_event_data`;
+  `quest_participant.CompleteEvent` carries `quest_membership_complete_event_data`;
+  `quest_reward.GrantEvent` carries `quest_reward_grant_event_data`.
+  `JoinQuest` and `AbandonQuest` and `join_quest_error` are not in the
+  digest; `quest` declares `Join` and `Abandon` taking a `quest_participant`.
+
+```verse
+# Old handler shape (payload changed; the 44.00 analyzer does not flag it):
+OnQuestComplete(Quest : quest):void =
+    Print("done")
+Collection.CompleteEvent.Subscribe(OnQuestComplete)   # payload is now quest_complete_event_data
+
+# Write this — accept the new payload type (fields per the digest):
+OnQuestComplete(Data : quest_complete_event_data):void =
+    Print("done")
+Collection.CompleteEvent.Subscribe(OnQuestComplete)
+```
+
+The old handler shape is not reported as a compile error by the 44.00
+analyzer; the example documents the payload type only.
+
+**Rule:** after upgrading, re-read the `quest_complete_event_data` and
+`quest_membership_complete_event_data` structs in the digest for their field
+names; do not assume the old `quest` or `quest_membership` argument is still
+passed.
+
+### 30. UEFN 44.00 changed return types: `GetInstigator`, `agent_group`
+
+**CONFIRMED against the 44.00 digests.**
+
+- `fort_projectile_component.GetInstigator` is
+  `GetInstigator<native><public>()<transacts><decides>:entity`, and
+  `ability_context.Instigator` is `var Instigator<native><public>:?entity`.
+  Both used to be `agent`-typed. `agent` is a subclass of `entity` and
+  `player` a subclass of `agent` (Verse.digest.verse), so cast the instigator
+  to get an agent or player back; the cast can fail. `fort_character` also has
+  `GetAgent<public>()<transacts><decides>:agent`.
+- `agent_group.AddMember` returns `result(void, add_member_error)` and
+  `RemoveMember` returns `result(void, remove_member_error)`. Code that
+  ignored a return value must now handle the `result`.
+
+```verse
+# WRONG — passing the entity where an agent parameter is expected (error 3509):
+if (Owner := Projectile.GetInstigator[]):
+    TakeAgent(Owner)   # TakeAgent(A : agent)
+
+# RIGHT — cast the entity; the cast can fail, so handle that case:
+if (Owner := Projectile.GetInstigator[], Player := player[Owner]):
+    TakeAgent(Player)
+else:
+    Print("instigator is not a player")   # use agent[Owner] for any agent
+```
+
+Checked on the 44.00 analyzer (0.0.61084164): WRONG reports 3509; both
+casts are clean.
+
+**Rule:** a function that returned `agent` may now return `entity` or a
+`result`; re-check the digest signature at every call site instead of
+patching only the line the analyzer flags.
+
+### 31. `/UnrealEngine.com/Temporary/SpatialMath` deprecation and the `vector2` ambiguity
+
+**Deprecation: UNVERIFIED in the digest — from Epic's 44.00 release notes.**
+`/UnrealEngine.com/Temporary/SpatialMath` still works in 44.00 and is
+scheduled to compile with a warning per use in UEFN 45.00. Migrate to
+`/Verse.org/SpatialMath`.
+
+- Rename X, Y, Z to Forward, Left, Up. **Negate Left** for positions and
+  directions, **not** for scales. Convert with Epic's helpers where they exist
+  (rule 24); never hand-convert rotations.
+- `/Verse.org/SpatialMath` has no `vector2` (no declaration in the 44.00
+  digest). `vector2` and `vector2i` live in `/UnrealEngine.com/Temporary/UI`;
+  the digest declares `(/UnrealEngine.com/Temporary/SpatialMath:)vector2` as an
+  alias of the UI one.
+- Importing both `/UnrealEngine.com/Temporary/UI` and
+  `/UnrealEngine.com/Temporary/SpatialMath` can make `vector2` calls ambiguous
+  (listed as a known issue in the release notes), but the 44.00 analyzer
+  accepts both imports with a bare `vector2`. Qualifying is optional.
+- Some API now has overloads on both systems, for example `fort_character`
+  `TeleportTo<public>(Position:(/Verse.org/SpatialMath:)vector3, Rotation:(/Verse.org/SpatialMath:)rotation)<transacts><decides>:void`
+  next to the older `/UnrealEngine.com/Temporary/SpatialMath` overload.
+  Mixing the two coordinate systems in one call is a type error.
+
+```verse
+# Both modules imported, bare vector2 (accepted by the 44.00 analyzer):
+using { /UnrealEngine.com/Temporary/UI }
+using { /UnrealEngine.com/Temporary/SpatialMath }
+Offset : vector2 = vector2{X := 1.0, Y := 2.0}
+
+# Optional defensive qualification of the 2D type:
+using { /UnrealEngine.com/Temporary/UI }
+Offset : (/UnrealEngine.com/Temporary/UI:)vector2 = (/UnrealEngine.com/Temporary/UI:)vector2{X := 1.0, Y := 2.0}
+```
+
+Both forms compiled cleanly on the 44.00 analyzer (0.0.61084164), consistent
+with the release note that an alias now resolves to its target.
+
+**Rule:** do not migrate a file halfway; a `vector3` from one module cannot
+be passed where the other is expected. Migrate the whole call chain and apply
+the Left negation to positions and directions only.
 
 ## Visibility and access errors
 
@@ -1907,6 +2111,31 @@ module) — is still not detectable by any static tool in this pack, because
 that half needs the digest, which no scanner here can read. Run the lint as
 a fast pre-check, not a substitute for digest verification or an actual
 UEFN build.
+
+### UEFN 44.00 advisories
+
+Besides the two failure-context checks, the lint reports symbol-level
+advisories from [rule 27](#27-uefn-4400-deprecations-and-removals) and the
+SKILL.md 44.00 section. They are printed as
+`path:line: [advisory:<category>] message`, ignore strings and `#` comments,
+and match whole identifiers only. A line that is the project's own definition
+of the name is skipped. Categories:
+
+- `deprecated-spatialmath-import`: `using { /UnrealEngine.com/Temporary/SpatialMath }`
+- `deprecated-api`: `GetTags`, `tag_view`, `tag_search_criteria`, `navigatable`,
+  `focus_interface`, `fort_leashable`, `movement_types`, `self_ability_target_query`
+- `removed-api`: the Fixed Angle, Orbit and Fixed Point camera modifiers,
+  `has_camera_modifier`, `FirstPosition`, `LastPosition`, `FieldOfViewDegrees`,
+  `FarClippingPlaneDistance`
+- `experimental-feature`: imports of `/Fortnite.com/LootPools` and
+  `/Verse.org/Input/InputPriorities`; `FindPath`, `navigation_path`,
+  `fort_field_of_view_camera_modifier` (an island using them cannot be published)
+
+Flags: `--strict-advisories` counts advisories as findings (exit `1`);
+`--no-advisories` suppresses them. By default advisories never change the exit
+code: a file with only advisories exits `0`, and the output ends with a
+one-line advisory count. Findings from the two failure-context checks still
+exit `1`. Each finding dict carries `severity` (`"error"` or `"advisory"`).
 
 ## Deterministic project-symbol resolver: verse_project_check.py
 

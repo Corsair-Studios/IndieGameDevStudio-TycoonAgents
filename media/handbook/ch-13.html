@@ -43,7 +43,7 @@
 
 <div class="lede">
   <p class="label">For Fortnite Creative projects</p>
-  <p class="intro">If your workspace is a UEFN (Unreal Editor for Fortnite) project, TycoonAgents ships a UEFN <strong>pack</strong>: a Verse authoring skill, LSP and project-health checks, and two specialist agents (<strong>Verse Expert</strong> and <strong>UEFN Auditor</strong>). For live access to an open UEFN level, pair it with Trashbyrd's <strong>UEFN Power Tools</strong> MCP, covered later in this chapter once you've installed it yourself.</p>
+  <p class="intro">If your workspace is a UEFN (Unreal Editor for Fortnite) project, TycoonAgents ships a UEFN <strong>pack</strong>: a Verse authoring skill, LSP and project-health checks, and two specialist agents: <strong>Verse Expert</strong> handles routine Verse work in one pass and runs the bundled linter, and <strong>UEFN Auditor</strong> is for pre-publish checks, version upgrades and inherited code. For live access to an open UEFN level, pair it with Trashbyrd's <strong>UEFN Power Tools</strong> MCP, covered later in this chapter once you've installed it yourself.</p>
 </div>
 
 <div class="callout note">
@@ -215,6 +215,29 @@
 </div>
 <p>Moderation report saves are self-verifying: after writing a report, the bridge re-reads back what it just wrote and only reports success once that round-trip passes. A save is never reported as landed on the strength of the write call alone.</p>
 <p>Thumbnail pixel review is scoped to project-owned images only — engine and Fortnite built-in thumbnails are never scanned. The report states how many thumbnails were excluded for this reason, so the exclusion is visible rather than silent.</p>
+
+<div class="section-head">
+  <span class="s-title">§ 13.8 · UEFN 44.00 knowledge</span>
+  <span class="cap">what Verse Expert and UEFN Auditor know</span>
+</div>
+<p><strong>Verse Expert</strong> writes against the UEFN 44.00 API and treats your project's digest files as the final word on what exists. It defaults to the new spatial math module, <code>/Verse.org/SpatialMath</code>, rather than the deprecated <code>/UnrealEngine.com/Temporary/SpatialMath</code>. It also knows the features that can now be published:</p>
+<ul>
+  <li>Custom characters and cosmetics</li>
+  <li>The Map API (map layers)</li>
+  <li>The health pipeline (health, shield and overshield pools)</li>
+  <li>Scene Graph cameras and their modifier stacks</li>
+  <li>The day sequence device</li>
+</ul>
+<p>Experimental features (Scene Graph input, navigation, loot pools, perception, outfits applied to NPCs) cannot be published. When Verse Expert uses one, it says the island is prototype-only.</p>
+<p>A routine edit needs no separate audit pass: Verse Expert checks its own changes with the analyzer and the bundled linter, and lists any UEFN 44.00 advisories (symbol, line, replacement) without blocking the work. Ask for <strong>UEFN Auditor</strong> before publishing, after a UEFN version upgrade, or for inherited or large existing code. It starts from the linter's output and spends its effort on what a script cannot judge. It flags, item by item, and tells you about:</p>
+<ul>
+  <li>Imports of the deprecated spatial math module</li>
+  <li>Deprecated tag and AI navigation APIs, with the replacement for each</li>
+  <li>Code that permanently replaces players' outfits: an island published on or after 2026-12-02 is ineligible for engagement payouts. Temporary rule-based swaps stay eligible. This is reported as a business risk, not a code error.</li>
+  <li>NPC conversation devices, whose conversation model must be migrated by 2027-02-28</li>
+  <li>Experimental features in code meant for publishing</li>
+</ul>
+<p>The pack's Verse error reference covers 44.00, including the errors its changes produce (see Chapter 14).</p>
 
 <p class="nav-links">
   <a class="prev" href="ch-12.html">&larr; Ch 12 · Project Plan</a>

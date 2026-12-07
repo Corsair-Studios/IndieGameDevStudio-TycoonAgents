@@ -4,6 +4,35 @@ Maintainer-only version history moved out of media/skills/uefn/verse-common-erro
 Verbatim content below (originally the file's leading HTML comment block, lines 1-109).
 
 ```
+<!-- version: 4.8.0 -->
+<!-- changelog: 4.8.0 adds UEFN 44.00 coverage as rules 27-31. Rule 27
+     (deprecations and removals) lists the removed fort_fixed_angle/orbit/
+     fixed_point camera modifiers, has_camera_modifier and modifier positions
+     (AddModifier no longer takes a position), the deprecated GetTags/tag_view/
+     tag_search_criteria tag API and old AI navigation interfaces, the
+     self_ability_target_query alias, and enums that are now open. Rule 28
+     (new diagnostics) records errors 3502, 3509 and 3588 and the Ambiguous
+     identifier and Scene Graph name changes; these come from Epic's 44.00
+     release notes and are marked unverified because the digests carry no
+     error codes. Rule 29 covers the quest API rebuilt around objective
+     (quest_objective gone, CompleteEvent payloads changed). Rule 30 covers
+     GetInstigator and ability_context.Instigator moving from agent to entity
+     and agent_group AddMember/RemoveMember returning a result. Rule 31 covers
+     the /UnrealEngine.com/Temporary/SpatialMath deprecation (warning per use
+     in 45.00), the X/Y/Z to Forward/Left/Up mapping, and the vector2
+     ambiguity when Temporary/UI and Temporary/SpatialMath are both imported.
+     Identifiers were checked against the 44.00 digests. CORRECTION to rule
+     25: HealthPipeline and FortHealthPipeline are no longer marked
+     Experimental in the 44.00 digest, so the statement is now qualified as
+     43.00-only. No other existing rule changed. No bit-shift guidance is
+     included because BitShiftLeft/BitShiftRight are absent from the digests.
+     (Revised after review: tag_view now points to has_tags; fort_leashable to
+     guard_actions_component and movement_types to movement_type; the rule 28
+     first example uses a failure context; BitShiftLeft[1, 3] and
+     BitShiftRight[8, 1] verified on the 44.00 analyzer and noted in rule 28;
+     rule 30 now shows the entity-to-player/agent cast; rules 29 and 31 no
+     longer label analyzer-accepted forms as WRONG.)
+     Rules 27-31 sit after rule 26, before "Visibility and access errors". -->
 <!-- version: 4.7.0 -->
 <!-- changelog: 4.7.0 documents `verse_lsp_check.py`, a categorical upgrade
      over the two existing deterministic tools: it drives Epic's OWN bundled
