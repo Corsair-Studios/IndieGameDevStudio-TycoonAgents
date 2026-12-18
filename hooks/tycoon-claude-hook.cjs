@@ -1053,11 +1053,12 @@ function buildMcpBackendRouting(agentsDir) {
   if (!mod) return null;
   const exact = new Map();   // "mcp__server__tool" -> entry
   const prefixes = [];       // [{ prefix: "mcp__server__", entry }]
+  const candidates = [];     // every agent entry per key (exact keys overwrite), for caller disambiguation
   let files;
   try {
     files = fs.readdirSync(agentsDir).filter((f) => f.endsWith(".md"));
   } catch {
-    return { exact, prefixes };
+    return { exact, prefixes, candidates };
   }
   for (const file of files) {
     const agentId = file.slice(0, -3);
@@ -1091,12 +1092,14 @@ function buildMcpBackendRouting(agentsDir) {
     if (Array.isArray(backend.tools) && backend.tools.length > 0) {
       for (const tool of backend.tools) {
         exact.set(serverPrefix + tool, entry);
+        candidates.push({ key: serverPrefix + tool, prefix: false, entry });
       }
     } else {
       prefixes.push({ prefix: serverPrefix, entry });
+      candidates.push({ key: serverPrefix, prefix: true, entry });
     }
   }
-  return { exact, prefixes };
+  return { exact, prefixes, candidates };
 }
 
 // The primary backend of agent `specialistId`: routing.resolved.json first, else its agent file's
@@ -1211,8 +1214,28 @@ function findResolvedRoutingModelForMcpServer(tycoonDir, mcpServer) {
   return undefined;
 }
 
-function lookupMcpBackend(routing, toolName) {
+// Distinct agent entries whose backend serves toolName (several agents can share one MCP server).
+function mcpBackendCandidates(routing, toolName) {
+  const out = [];
+  const seen = new Set();
+  for (const c of (routing && routing.candidates) || []) {
+    if (!(c.prefix ? toolName.indexOf(c.key) === 0 : c.key === toolName)) continue;
+    if (seen.has(c.entry.agentId)) continue;
+    seen.add(c.entry.agentId);
+    out.push(c.entry);
+  }
+  return out;
+}
+
+// agentType (payload.agent_type, optional) is the calling subagent's own identity; when it names
+// one of the agents sharing this tool's server, that agent's entry wins over the first match.
+function lookupMcpBackend(routing, toolName, agentType) {
   if (!routing) return undefined;
+  const want = normalizeAgentType(agentType);
+  if (want) {
+    const own = mcpBackendCandidates(routing, toolName).find((e) => normalizeAgentType(e.agentId) === want);
+    if (own) return own;
+  }
   const hit = routing.exact.get(toolName);
   if (hit) return hit;
   for (const { prefix, entry } of routing.prefixes) {
@@ -3504,7 +3527,7 @@ function main(raw) {
       // than hardcoding the Codex server. Adds vendor/costModelClass, which
       // the legacy fallback below never had.
       const mcpRouting = toolName.indexOf("mcp__") === 0 ? buildMcpBackendRouting(agentsDir) : null;
-      const mcpBackend = mcpRouting ? lookupMcpBackend(mcpRouting, toolName) : undefined;
+      const mcpBackend = mcpRouting ? lookupMcpBackend(mcpRouting, toolName, payload.agent_type) : undefined;
       if (mcpBackend) {
         const backendModel = (toolInput && typeof toolInput.model === "string" && toolInput.model)
           ? toolInput.model
@@ -3633,9 +3656,29 @@ function main(raw) {
       const fallbackChain = getFallbackChainModule();
       if (fallbackChain && toolName && toolName.indexOf("mcp__") === 0 && !isDispatcherTool(toolName)) {
         const mcpRouting = buildMcpBackendRouting(agentsDir);
-        const mcpBackend = lookupMcpBackend(mcpRouting, toolName);
+        const mcpBackend = lookupMcpBackend(mcpRouting, toolName, payload.agent_type);
         if (mcpBackend && mcpBackend.agentId) {
+          // p114-t3: several agents may share this MCP server. If the caller (payload.agent_type) is not
+          // one of them and more than one agent matches, the caller is unknown: never name a guessed agent.
+          const callerKnown = normalizeAgentType(payload.agent_type) === normalizeAgentType(mcpBackend.agentId);
+          const callerAmbiguous = !callerKnown && mcpBackendCandidates(mcpRouting, toolName).length > 1;
           const detection = detectMcpFailure(payload, hookEvent, toolName, fallbackChain);
+          if (callerAmbiguous) {
+            if (detection.failed) {
+              const reason = (detection.kind ? `${detection.status}/${detection.kind}: ${detection.text}` : detection.text).slice(0, 300);
+              try {
+                process.stdout.write(JSON.stringify({
+                  hookSpecificOutput: {
+                    hookEventName: hookEvent,
+                    additionalContext:
+                      `${toolName} failed: ${reason}. Several agents share this MCP server and the calling agent could not be identified, ` +
+                      `so no fallback re-dispatch is suggested; report the failure to the user.`,
+                  },
+                }));
+              } catch { /* never let output construction break the hook */ }
+            }
+            process.exit(0);
+          }
           const toolResponseText = detection.text;
           const codexModelSlugError = detection.failed && isCodexModelSlugError(toolResponseText);
           if (!detection.failed && hookEvent === "PostToolUse") {
@@ -3722,7 +3765,9 @@ function main(raw) {
               const failedDesc = providerModelDesc(mcpBackend.vendor, mcpBackend.model);
               instruction =
                 `Provider ${failedDesc} failed: ${reasonText}. Do not retry this tool or the same provider. ` +
-                `End now and report verdict provider-unavailable with this error; the orchestrator will re-dispatch the task to the fallback provider.`;
+                (result.exhausted || !result.slot
+                  ? `End now and report verdict provider-unavailable with this error; no fallback provider is configured for this agent.`
+                  : `End now and report verdict provider-unavailable with this error; the orchestrator will re-dispatch the task to the fallback provider.`);
               if (!repeatedFailure) {
                 queuePendingGuidance(tycoonDir, sessionId, {
                   workerId: slotId,

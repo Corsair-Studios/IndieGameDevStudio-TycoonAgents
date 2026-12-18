@@ -363,3 +363,80 @@ test("reconcileRelayDetailed: omitted or containing set behaves as before; rever
   assert.equal(rev.notReady, undefined);
   assert.equal(rev.content, ordinary);
 });
+
+// --- p114-t5: provider-failure wording, standing line, provider-claimed label, heal ---
+import { RELAY_BRIEF_BEGIN, RELAY_BRIEF_END, RELAY_STANDING_LINE } from "../src/core/agentRelay";
+
+const ALL_TARGETS = [["codex", CODEX], ["codex-write", CODEX_WRITE], ["gemini", GEMINI]] as const;
+
+for (const [label, target] of ALL_TARGETS) {
+  test(`the ${label} relay body says the provider did not complete the work, work state unknown, never "did not do the work"`, () => {
+    for (const body of [buildRelayBody(target), buildRelayBody(target, ORIGINAL_BODY)]) {
+      assert.match(body, /the provider did not complete the work/);
+      assert.doesNotMatch(body, /did not do the work/);
+      assert.match(body, /UNKNOWN/);
+      assert.match(body, /files may have been written or partly written/);
+      assert.match(body, /Never claim that nothing was written or that the provider did not start/);
+    }
+  });
+
+  test(`the ${label} relay body puts RELAY_STANDING_LINE inside the brief markers after the brief; no-original body quotes it`, () => {
+    const body = buildRelayBody(target, ORIGINAL_BODY);
+    const b = body.indexOf(RELAY_BRIEF_BEGIN);
+    const e = body.indexOf(RELAY_BRIEF_END);
+    const s = body.indexOf(RELAY_STANDING_LINE);
+    assert.ok(b >= 0 && e > b && s > b && s < e, "standing line between brief markers");
+    assert.equal(body.split(RELAY_STANDING_LINE).length - 1, 1);
+    assert.ok(body.slice(b, s).includes("Implements code."), "standing line follows the generated brief");
+    const bare = buildRelayBody(target);
+    assert.ok(bare.includes(`end it with this standing line: "${RELAY_STANDING_LINE}"`));
+    assert.ok(!bare.includes(RELAY_BRIEF_BEGIN));
+  });
+
+  test(`the ${label} relay body carries the provider-claimed label rule`, () => {
+    const body = buildRelayBody(target);
+    assert.match(body, /fixed label "Provider-claimed, not verified on disk"/);
+  });
+}
+
+test("RELAY_STANDING_LINE content: unattended, no questions, named skill may not exist", () => {
+  assert.match(RELAY_STANDING_LINE, /unattended/);
+  assert.match(RELAY_STANDING_LINE, /do not ask questions/);
+  assert.match(RELAY_STANDING_LINE, /skill named in this brief may not exist/);
+});
+
+test("heal: a pre-change managed section is rewritten to the new body, user-edited original and outside text kept", () => {
+  const eol = "\n";
+  const fresh = convertToRelay(agentFile(), CODEX_WRITE)!;
+  // Reconstruct the pre-change section by reverting the three new behaviours.
+  const lines = fresh.replace("did not complete the work", "did not do the work").split(eol);
+  const si = lines.indexOf(RELAY_STANDING_LINE);
+  assert.ok(si > 0 && lines[si - 1] === "");
+  lines.splice(si - 1, 2);
+  const old = lines.filter((l) => !l.startsWith("On any provider error, the state of the work is UNKNOWN") && !l.startsWith("Put every figure the provider reports")).join(eol);
+  assert.ok(!old.includes(RELAY_STANDING_LINE));
+  assert.ok(old.includes("did not do the work"));
+  // User extras: edited original-instructions text, extra frontmatter key, text outside markers.
+  const oi = old.lastIndexOf("Implements code.");
+  let edited = (old.slice(0, oi) + "Implements code, EDITED BY USER." + old.slice(oi + "Implements code.".length))
+    .replace("tycoon_pack: worker", "tycoon_pack: worker\nuser_extra: keep-me");
+  edited = edited.replace(RELAY_SECTION_BEGIN, "Text before the managed section.\n\n" + RELAY_SECTION_BEGIN);
+  edited = edited.trimEnd() + "\n\nTrailing user note after all markers.\n";
+  const r = reconcileRelayDetailed(edited, { target: CODEX_WRITE });
+  assert.notEqual(r.content, edited);
+  assert.ok(!r.content.includes("did not do the work"));
+  assert.ok(r.content.includes("the provider did not complete the work"));
+  assert.ok(r.content.includes("Provider-claimed, not verified on disk"));
+  assert.ok(r.content.includes("UNKNOWN"));
+  assert.ok(r.content.includes("Implements code, EDITED BY USER."));
+  assert.ok(r.content.includes("user_extra: keep-me"));
+  assert.ok(r.content.includes("Text before the managed section."));
+  assert.ok(r.content.includes("Trailing user note after all markers."));
+  for (const m of [RELAY_SECTION_BEGIN, RELAY_SECTION_END, RELAY_ORIGINAL_BEGIN, RELAY_ORIGINAL_END, RELAY_BRIEF_BEGIN, RELAY_BRIEF_END]) {
+    assert.equal(r.content.split(m).length - 1, 1, m);
+  }
+  const brief = r.content.slice(r.content.indexOf(RELAY_BRIEF_BEGIN), r.content.indexOf(RELAY_BRIEF_END));
+  assert.ok(brief.includes(RELAY_STANDING_LINE), "standing line inside regenerated brief");
+  assert.ok(brief.includes("EDITED BY USER"), "brief regenerated from the user-edited original");
+  assert.equal(reconcileRelayDetailed(r.content, { target: CODEX_WRITE }).content, r.content, "idempotent");
+});

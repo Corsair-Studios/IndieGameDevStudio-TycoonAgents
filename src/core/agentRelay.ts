@@ -31,6 +31,8 @@ export const RELAY_ORIGINAL_END = "<!-- tycoon:relay-original:end -->";
 export const RELAY_BRIEF_BEGIN = "<!-- tycoon:relay-brief:begin -->";
 export const RELAY_BRIEF_END = "<!-- tycoon:relay-brief:end -->";
 export const RELAY_WRAPPER_MODEL = "haiku";
+/** Standing line every forwarded brief carries (unattended run; a named skill may not exist on the provider). */
+export const RELAY_STANDING_LINE = "This run is unattended: do not ask questions or wait for answers. A skill named in this brief may not exist on this provider; if so, proceed with the tools available and say so in your result.";
 export const RELAY_HEADING = "## Relay (managed by TycoonAgents)";
 export const RELAY_ORIGINAL_HEADING = "## Original instructions (kept for revert, not forwarded)";
 /** Heading written by 0.0.742/0.0.743; regenerateRelay rewrites it to RELAY_ORIGINAL_HEADING. */
@@ -242,7 +244,7 @@ export function buildRelayBody(t: RelayTarget, original?: string): string {
   if (original !== undefined) {
     lines.push("The brief is the text between the brief markers under \"Brief to forward\" below, verbatim, followed by the task you were given, verbatim. Do not summarize, reword or add to either, and never forward the \"" + RELAY_ORIGINAL_HEADING.replace(/^## /, "") + "\" section. The provider sees only this text, never this conversation.");
   } else {
-    lines.push("The brief is the task you were given, verbatim. Do not summarize, reword or add to it. The provider sees only this text, never this conversation.");
+    lines.push("The brief is the task you were given, verbatim. Do not summarize, reword or add to it, except that you end it with this standing line: \"" + RELAY_STANDING_LINE + "\" The provider sees only this text, never this conversation.");
   }
   if (t.kind === "text-only") {
     lines.push("");
@@ -257,16 +259,20 @@ export function buildRelayBody(t: RelayTarget, original?: string): string {
   }
   lines.push("");
   lines.push("### When the provider fails");
-  lines.push(`If the tool is not available in this session, returns \`isError:true\`, or returns a bridge envelope \`{tycoonBridge:1,status,...}\` whose \`status\` is \`provider_error\`, \`timeout\` or \`empty\`, the provider did not do the work. Report \`provider-unavailable\` with the raw error text (and which tool was missing), then stop. Never do the task yourself as a substitute, and never call a different tool or model.`);
+  lines.push(`If the tool is not available in this session, returns \`isError:true\`, or returns a bridge envelope \`{tycoonBridge:1,status,...}\` whose \`status\` is \`provider_error\`, \`timeout\` or \`empty\`, the provider did not complete the work. Report \`provider-unavailable\` with the raw error text (and which tool was missing), then stop. Never do the task yourself as a substitute, and never call a different tool or model.`);
+  lines.push("On any provider error, the state of the work is UNKNOWN: the provider may have started, and files may have been written or partly written before the error (a quota or timeout error can follow partial work). In that report say the work state is unknown and files may have been written or partly written; list any paths the provider named. Never claim that nothing was written or that the provider did not start.");
   lines.push("");
   lines.push("### Reporting");
   lines.push("Return the provider's result in this project's report format: the outcome first (what changed with file:line, the verification result, open issues), under 250 words, plain prose. Add nothing of your own beyond a one-line note when the provider failed or its output was truncated.");
+  lines.push("Put every figure the provider reports (counts, sizes, test numbers) and every file it claims to have written or changed under the fixed label \"Provider-claimed, not verified on disk\", separate from your own notes. Do not present them as verified facts.");
   if (original !== undefined) {
     lines.push("");
     lines.push("### Brief to forward");
     lines.push("Generated from the original instructions below without their \"Working discipline\" section (rules for a worker that edits files itself, not for the provider).");
     lines.push(RELAY_BRIEF_BEGIN);
     lines.push(buildRelayBrief(original));
+    lines.push("");
+    lines.push(RELAY_STANDING_LINE);
     lines.push(RELAY_BRIEF_END);
   }
   return lines.join("\n");
